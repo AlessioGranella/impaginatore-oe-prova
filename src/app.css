@@ -497,7 +497,10 @@ button { font-family: var(--oe-font-sans); }
 .app-nav__toggle:hover { color: var(--oe-accent); background: var(--oe-gray-200); }
 .app-nav__toggle svg { width: 20px; height: 20px; }
 .app-shell--min { grid-template-columns: 64px 1fr; }
-.app-shell--min .app-nav__head { justify-content: center; padding: 0; }
+.app-shell--min .app-nav__head { flex-direction: column; justify-content: center; gap: 0; padding: 0; }
+.app-shell--min .app-nav__logo { padding: var(--oe-space-m) 0 0; justify-content: center; }
+.app-nav__logo svg.app-nav__mark { height: 24px; width: 24px; }
+.app-shell--min .app-nav__toggle { margin-top: var(--oe-space-xs); }
 .app-shell--min .app-nav__l, .app-shell--min .oe-dashnav__title { display: none; }
 .app-shell--min .oe-dashnav__item { justify-content: center; padding-inline: 0; }
 .app-shell--min .app-nav__foot { padding-inline: 0; display: flex; justify-content: center; }
@@ -509,3 +512,18 @@ button { font-family: var(--oe-font-sans); }
 body.is-resizing { cursor: col-resize; user-select: none; }
 body.is-resizing iframe { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .app-shell { transition: none; } }
+
+/* ---------------------------------------------------------------- pannelli di destra compatti (testi più piccoli, mai sotto 12px) */
+:is(.cv__side, .ed__panel, .wz-layout__side) { gap: var(--oe-space-s); }
+:is(.cv__side, .ed__panel, .wz-layout__side) p,
+:is(.cv__side, .ed__panel, .wz-layout__side) .hint,
+:is(.cv__side, .ed__panel, .wz-layout__side) li { font-size: 13px; line-height: 1.45; }
+:is(.cv__side, .ed__panel, .wz-layout__side) .insp__group { gap: var(--oe-space-xs); padding-top: var(--oe-space-s); }
+:is(.cv__side, .ed__panel, .wz-layout__side) .oe-field { gap: var(--oe-space-xxs); }
+:is(.cv__side, .ed__panel, .wz-layout__side) .oe-btn--md { font-size: 14px; padding: var(--oe-space-xs) var(--oe-space-s); }
+:is(.cv__side, .ed__panel, .wz-layout__side) .oe-segment__btn { padding: 5px var(--oe-space-xs); }
+:is(.cv__side, .ed__panel, .wz-layout__side) :is(.oe-input, .oe-select, .oe-textarea) { font-size: 13px; padding: 6px var(--oe-space-xs); }
+:is(.cv__side, .ed__panel, .wz-layout__side) .wz__h { font-size: 24px; }
+:is(.cv__side, .ed__panel, .wz-layout__side) .oe-tag-chip { font-size: 12px; }
+:is(.cv__side, .ed__panel, .wz-layout__side) .insp__head h2 { font-size: 24px; line-height: 1.2; }
+:is(.cv__side, .ed__panel, .wz-layout__side) .insp__crumb { font-size: 12px; }

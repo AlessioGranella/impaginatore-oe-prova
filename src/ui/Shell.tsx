@@ -26,7 +26,12 @@ export default function Shell({ nav, side, eyebrow, title, actions, children, fl
     <div className={`oe-shell app-shell${min ? ' app-shell--min' : ''}`}>
       <nav className="oe-dashnav app-nav" aria-label="Navigazione principale">
         <div className="app-nav__head">
-          {!min && <a className="oe-logo-link app-nav__logo" href="#/" aria-label="OpenEconomics Layout Designer: documenti"><Wordmark /></a>}
+          <a className="oe-logo-link app-nav__logo" href="#/" aria-label="OpenEconomics Layout Designer: documenti">
+            {min
+              ? /* simbolo OE (design-system/public/logo-mark.svg) */
+                <svg className="app-nav__mark" viewBox="0 0 80 81" fill="currentColor" aria-hidden="true"><path d="M39.7979 0C17.817 0 0 17.9241 0 40.0386C0 62.1532 17.817 80.0849 39.7979 80.0849C61.779 80.0849 79.6108 62.1606 79.6108 40.0386C79.6108 17.9166 61.7937 0 39.7979 0ZM63.2876 63.6825H16.3156V16.4173H63.2802V63.6899L63.2876 63.6825Z" /></svg>
+              : <Wordmark />}
+          </a>
           <button className="app-nav__toggle" onClick={() => setMin(!min)} aria-expanded={!min}
             aria-label={min ? 'Espandi il menu' : 'Riduci il menu'} title={min ? 'Espandi il menu' : 'Riduci il menu'}>
             <Icon name={min ? 'navMax' : 'navMin'} />
