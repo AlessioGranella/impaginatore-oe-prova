@@ -13,7 +13,7 @@ import type { Placement } from '../local/place'
 import LivePreview, { type LivePreviewHandle } from '../editor/LivePreview'
 import { PhotoDrop, PhotoReport } from '../editor/PhotoReport'
 import Shell from '../ui/Shell'
-import { Icon, Segment, useToast } from '../ui/ui'
+import { Icon, SideResizer, Segment, useToast } from '../ui/ui'
 
 /* Wizard «Nuovo report»: accompagna dalla scelta del documento al PDF.
    L'utente carica testo e immagini e sostituisce le foto; i template di pagina li sceglie solo il tool. */
@@ -287,6 +287,7 @@ export default function Wizard() {
                   busy={!!busy} info={result ? `${result.out.pages} pagine` : 'Preparo l\'anteprima…'} stale={false} warnings={[]} onFit={() => {}} fitting={false}
                   onGoSection={() => {}} onRefresh={() => {}} brochure={doc.meta.kind === 'brochure'} />
               </div>
+              <SideResizer />
               <aside className="wz-layout__side">
                 {step === 4 && (
                   <>

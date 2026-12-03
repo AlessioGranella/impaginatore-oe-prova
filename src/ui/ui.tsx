@@ -5,6 +5,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 const P: Record<string, ReactNode> = {
   arrow: <path d="M5 12h14M13 6l6 6-6 6" />,
   back: <path d="M19 12H5M11 6l-6 6 6 6" />,
+  navMin: <path d="M3 4h18v16H3zM9 4v16M16 9l-3 3 3 3" />,
+  navMax: <path d="M3 4h18v16H3zM9 4v16M13 9l3 3-3 3" />,
   bell: <path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2ZM10 20h4" />,
   plus: <path d="M12 5v14M5 12h14" />,
   listUl: <path d="M9 6h11M9 12h11M9 18h11M4 5h2v2H4zM4 11h2v2H4zM4 17h2v2H4z" />,
@@ -135,4 +137,27 @@ export function Segment<T extends string | number>({ value, options, onChange, l
       ))}
     </div>
   )
+}
+
+/* ----------------------------------------------------------- barra di destra ridimensionabile */
+const SIDE_KEY = 'imp-side-w', SIDE_DEF = 360, SIDE_MIN = 260, SIDE_MAX = 640
+const applySide = (w: number) => document.documentElement.style.setProperty('--side-w', `${w}px`)
+try { const w = Number(localStorage.getItem(SIDE_KEY)); if (w) applySide(Math.min(SIDE_MAX, Math.max(SIDE_MIN, w))) } catch { /* niente */ }
+/** Maniglia sul bordo sinistro della barra di destra: si trascina per allargarla o restringerla (larghezza
+    ricordata per tutte le schermate), doppio clic torna alla larghezza normale. Va dentro il contenitore a griglia. */
+export function SideResizer() {
+  const set = (w: number) => { w = Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, w))); applySide(w); try { localStorage.setItem(SIDE_KEY, String(w)) } catch { /* niente */ } }
+  const cur = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--side-w')) || SIDE_DEF
+  const down = (e: React.PointerEvent) => {
+    e.preventDefault()
+    const x0 = e.clientX, w0 = cur()
+    document.body.classList.add('is-resizing')
+    const mv = (ev: PointerEvent) => set(w0 + x0 - ev.clientX)
+    const up = () => { document.body.classList.remove('is-resizing'); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up)
+  }
+  return <div className="side-rs" role="separator" aria-orientation="vertical" aria-label="Larghezza del pannello: trascina, doppio clic per tornare normale" tabIndex={0}
+    title="Trascina per allargare o restringere · doppio clic: larghezza normale"
+    onPointerDown={down} onDoubleClick={() => set(SIDE_DEF)}
+    onKeyDown={e => { if (e.key === 'ArrowLeft') set(cur() + 20); if (e.key === 'ArrowRight') set(cur() - 20) }} />
 }

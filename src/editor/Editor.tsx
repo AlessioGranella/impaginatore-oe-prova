@@ -6,7 +6,7 @@ import { buildFile, canLink, download, fileName, linkFile, linkedName, unlink, w
 import type { Block, Comment, Doc, DocFull, User } from '../types'
 import { CANVAS_V } from '../types'
 import Shell from '../ui/Shell'
-import { Icon, Menu, Modal, useToast } from '../ui/ui'
+import { Icon, Menu, Modal, SideResizer, useToast } from '../ui/ui'
 import Comments, { Composer } from './Comments'
 import AiPanel from './AiPanel'
 import { inline } from '../local/engine'
@@ -723,6 +723,7 @@ export default function Editor({ id, focusComment }: { id: string; focusComment:
               )}
             </>} />
         </section>
+        <SideResizer />
         <aside className="ed__side">
           <div className="oe-tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'modifica'} className={`oe-tab${tab === 'modifica' ? ' is-active' : ''}`} onClick={() => setTab('modifica')}>Modifica</button>

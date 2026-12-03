@@ -11,7 +11,7 @@ import { CANVAS_V } from '../types'
 import { FORMATS } from '../local/engine'
 import { assetUrl, imageKey, prepareImages } from '../local/images'
 import { analyzePhoto } from '../local/photo'
-import { Icon, Menu } from '../ui/ui'
+import { Icon, Menu, SideResizer } from '../ui/ui'
 
 const BASE = import.meta.env.BASE_URL
 const assetBase = () => new URL(`${BASE}render/`, location.href).href
@@ -737,6 +737,7 @@ export default function CanvasEditor({ doc, update, docId, canEdit, toast, onLea
         </div>
       </div>
 
+      <SideResizer />
       <aside className="cv__side">
         {multi && multiEls.length > 1 ? (
           <>

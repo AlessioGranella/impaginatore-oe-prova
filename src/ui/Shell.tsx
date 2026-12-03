@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import Wordmark from '@ds/components/Wordmark'
 import { go, useSession } from '../App'
 import { Icon, Menu, initials } from './ui'
@@ -20,25 +20,31 @@ export default function Shell({ nav, side, eyebrow, title, actions, children, fl
   flush?: boolean
 }) {
   const { me } = useSession()
+  const [min, setMinRaw] = useState(() => { try { return localStorage.getItem('imp-nav-min') === '1' } catch { return false } })
+  const setMin = (v: boolean) => { setMinRaw(v); try { localStorage.setItem('imp-nav-min', v ? '1' : '0') } catch { /* niente */ } }
   return (
-    <div className="oe-shell app-shell">
+    <div className={`oe-shell app-shell${min ? ' app-shell--min' : ''}`}>
       <nav className="oe-dashnav app-nav" aria-label="Navigazione principale">
-        <a className="oe-logo-link app-nav__logo" href="#/" aria-label="OpenEconomics Layout Designer: documenti">
-          <Wordmark />
-        </a>
+        <div className="app-nav__head">
+          {!min && <a className="oe-logo-link app-nav__logo" href="#/" aria-label="OpenEconomics Layout Designer: documenti"><Wordmark /></a>}
+          <button className="app-nav__toggle" onClick={() => setMin(!min)} aria-expanded={!min}
+            aria-label={min ? 'Espandi il menu' : 'Riduci il menu'} title={min ? 'Espandi il menu' : 'Riduci il menu'}>
+            <Icon name={min ? 'navMax' : 'navMin'} />
+          </button>
+        </div>
         <div className="app-nav__group">
           <div className="oe-dashnav__title">Layout Designer</div>
           {NAV.map(n => (
-            <a key={n.k} href={`#${n.to}`} className={`oe-dashnav__item${nav === n.k ? ' is-active' : ''}`} aria-current={nav === n.k ? 'page' : undefined}>
-              <Icon name={n.icon} />{n.l}
+            <a key={n.k} href={`#${n.to}`} className={`oe-dashnav__item${nav === n.k ? ' is-active' : ''}`} aria-current={nav === n.k ? 'page' : undefined} title={min ? n.l : undefined}>
+              <Icon name={n.icon} /><span className="app-nav__l">{n.l}</span>
             </a>
           ))}
         </div>
-        {side && <div className="app-nav__side">{side}</div>}
+        {side && !min && <div className="app-nav__side">{side}</div>}
         <div className="app-nav__foot">
           <Menu panelClass="menu__panel--up" button={(_, t) => (
             <button className="app-nav__me" onClick={t} aria-label={`Profilo di ${me.name}`}>
-              <span className="avatar">{initials(me.name)}</span><span>{me.name}</span>
+              <span className="avatar">{initials(me.name)}</span><span className="app-nav__l">{me.name}</span>
             </button>
           )}>
             {close => (
