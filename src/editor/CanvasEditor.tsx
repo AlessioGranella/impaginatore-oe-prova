@@ -8,6 +8,7 @@ import type { CEl, CPage, Doc, ImageRef, Look, Section } from '../types'
 import { TPL_NAMES } from '../pages/Wizard'
 import { lookOf } from '../local/regista'
 import { CANVAS_V } from '../types'
+import { widenSingle } from '../local/widen'
 import { FORMATS } from '../local/engine'
 import { assetUrl, imageKey, prepareImages } from '../local/images'
 import { analyzePhoto } from '../local/photo'
@@ -152,9 +153,17 @@ export default function CanvasEditor({ doc, update, docId, canEdit, toast, onLea
   const [sel, setSelRaw] = useState<{ p: number; id: string } | null>(null)
   const [relSec, setRelSec] = useState<string | null>(null)
   // tavole della versione 4: gli sfondi erano bloccati in automatico, ora tutto nasce modificabile
+  // versione 5: testi a una colonna allargati fino al margine destro (niente «scaletta»)
   useEffect(() => {
-    if (doc.canvas?.v !== 4 || !canEdit) return
-    update(d => { for (const pg of d.canvas!.pages) for (const e of pg.els) delete e.locked; d.canvas!.v = CANVAS_V })
+    const v = doc.canvas?.v
+    if ((v !== 4 && v !== 5) || !canEdit) return
+    update(d => {
+      for (const pg of d.canvas!.pages) {
+        if (v === 4) for (const e of pg.els) delete e.locked
+        widenSingle(pg.els, pg.w, F.ML, F.MR)
+      }
+      d.canvas!.v = CANVAS_V
+    })
   }, [doc.canvas?.v])
   const [multi, setMulti] = useState<{ p: number; ids: string[] } | null>(null)
   /** selezione di un solo elemento (toglie la selezione multipla) */
@@ -647,7 +656,7 @@ export default function CanvasEditor({ doc, update, docId, canEdit, toast, onLea
                   const cw = cropping ? cropWin(crop.W, crop.H, bx.w, bx.h, crop.ref) : null
                   const full = cw ? { left: `${-cw.x * cw.s}mm`, top: `${-cw.y * cw.s}mm`, width: `${crop!.W * cw.s}mm`, height: `${crop!.H * cw.s}mm` } : undefined
                   return (
-                    <div key={e.id} data-id={e.id} className={`cv-el cv-el--${e.kind}${isSel ? ' is-sel' : ''}${e.locked ? ' is-locked' : ''}${editing === e.id ? ' is-editing' : ''}${cropping ? ' is-cropping' : ''}`}
+                    <div key={e.id} data-id={e.id} className={`cv-el cv-el--${e.kind}${isSel ? ' is-sel' : ''}${e.locked ? ' is-locked' : ''}${editing === e.id ? ' is-editing' : ''}${cropping ? ' is-cropping' : ''}${e.noHyph ? ' no-hyph' : ''}`}
                       style={{ left: `${bx.x}mm`, top: `${bx.y}mm`, width: `${bx.w}mm`, height: `${bx.h}mm`, opacity: e.opacity ?? undefined }}
                       onPointerDown={ev => startMove(ev, p, e, 'move')}
                       onDoubleClick={ev => {
@@ -747,6 +756,16 @@ export default function CanvasEditor({ doc, update, docId, canEdit, toast, onLea
               <div className="cv-tb" role="toolbar" aria-label="Allinea">
                 {ALIGN.map(([k, ic, l]) => <button key={k} className="cv-tb__b" title={l} aria-label={l} onClick={() => alignMulti(k)}><Icon name={ic} /></button>)}
               </div></div>
+            {multiEls.some(o => o.kind === 'text' || o.kind === 'html') && (() => {
+              const off = multiEls.filter(o => o.kind === 'text' || o.kind === 'html').every(o => o.noHyph)
+              const setH = (no: boolean) => { const m = multi; edit(d => { for (const o of d.canvas!.pages[m.p]!.els) if (m.ids.includes(o.id) && (o.kind === 'text' || o.kind === 'html')) { if (no) o.noHyph = true; else delete o.noHyph } }) }
+              return (
+                <div className="insp__group"><h3>Sillabazione</h3>
+                  <div className="oe-segment" role="radiogroup" aria-label="Sillabazione dei testi selezionati">
+                    <button className={`oe-segment__btn${!off ? ' is-active' : ''}`} aria-pressed={!off} disabled={!canEdit} onClick={() => setH(false)}>Sì</button>
+                    <button className={`oe-segment__btn${off ? ' is-active' : ''}`} aria-pressed={off} disabled={!canEdit} onClick={() => setH(true)}>No</button>
+                  </div></div>)
+            })()}
             <div className="insp__group"><h3>Opacità</h3>
               <div className="cv-op">
                 <input type="range" min="0" max="100" step="1" disabled={!canEdit} aria-label="Opacità degli elementi selezionati" value={Math.round((multiEls[0]?.opacity ?? 1) * 100)}
@@ -880,6 +899,14 @@ export default function CanvasEditor({ doc, update, docId, canEdit, toast, onLea
                 <input ref={replaceIn} type="file" accept="image/*" hidden onChange={e => { addImage(e.target.files, true); e.target.value = '' }} />
               </div>
             )}
+            {(selEl.kind === 'text' || selEl.kind === 'html') && (
+              <div className="insp__group"><h3>Sillabazione</h3>
+                <div className="oe-segment" role="radiogroup" aria-label="Sillabazione del testo">
+                  <button className={`oe-segment__btn${!selEl.noHyph ? ' is-active' : ''}`} aria-pressed={!selEl.noHyph} disabled={!canEdit} onClick={() => setEl(sel.p, sel.id, e => { delete e.noHyph })}>Sì</button>
+                  <button className={`oe-segment__btn${selEl.noHyph ? ' is-active' : ''}`} aria-pressed={!!selEl.noHyph} disabled={!canEdit} onClick={() => setEl(sel.p, sel.id, e => { e.noHyph = true })}>No</button>
+                </div>
+                <span className="hint">Con «No» le parole non si spezzano più a fine riga.</span></div>
+            )}
             <div className="insp__group"><h3>Opacità</h3>
               <div className="cv-op">
                 <input type="range" min="0" max="100" step="1" disabled={!canEdit} aria-label="Opacità" value={Math.round((selEl.opacity ?? 1) * 100)}
@@ -917,6 +944,18 @@ export default function CanvasEditor({ doc, update, docId, canEdit, toast, onLea
               <div className="cv-sw">{SWATCH.map(s => <button key={s.c} title={`Fondo ${s.l}`} aria-label={`Fondo ${s.l}`} style={{ background: s.c }} onClick={() => edit(d => { d.canvas!.pages[curPage.current]!.bg = s.c })} />)}</div>
               <span className="hint">Colore di fondo della pagina.</span>
             </div>
+            {(() => {
+              const txt = pages.flatMap(pp => pp.els.filter(o => o.kind === 'text' || o.kind === 'html'))
+              const off = txt.length > 0 && txt.every(o => o.noHyph)
+              const setAll = (no: boolean) => edit(d => { for (const pp of d.canvas!.pages) for (const o of pp.els) if (o.kind === 'text' || o.kind === 'html') { if (no) o.noHyph = true; else delete o.noHyph } })
+              return (
+                <div className="insp__group"><h3>Sillabazione in tutto il documento</h3>
+                  <div className="oe-segment" role="radiogroup" aria-label="Sillabazione in tutto il documento">
+                    <button className={`oe-segment__btn${!off ? ' is-active' : ''}`} aria-pressed={!off} disabled={!canEdit} onClick={() => setAll(false)}>Sì</button>
+                    <button className={`oe-segment__btn${off ? ' is-active' : ''}`} aria-pressed={off} disabled={!canEdit} onClick={() => setAll(true)}>No</button>
+                  </div>
+                  <span className="hint">Vale per tutti i testi. Per un testo solo selezionalo e usa «Sillabazione» nel pannello.</span></div>)
+            })()}
             {onRelayout && (() => {
               const pg = pages[curPage.current]
               if (!pg) return null
@@ -979,9 +1018,9 @@ export async function printCanvas(doc: Doc, ppi = 300) {
 @font-face{font-family:"Atkinson Next";src:url(${f}AtkinsonHyperlegibleNext-Regular.ttf);font-weight:400}@font-face{font-family:"Atkinson Next";src:url(${f}AtkinsonHyperlegibleNext-Medium.ttf);font-weight:500}
 @font-face{font-family:"Atkinson Next";src:url(${f}AtkinsonHyperlegibleNext-SemiBold.ttf);font-weight:600}@font-face{font-family:"Hedvig";src:url(${f}HedvigLettersSerif-18pt-Regular.ttf)}
 @font-face{font-family:"Atkinson Mono";src:url(${f}AtkinsonMono-400.ttf);font-weight:400}@font-face{font-family:"Atkinson Mono";src:url(${f}AtkinsonMono-500.ttf);font-weight:500}
-.pg{position:relative;overflow:hidden;break-after:page}li::marker{color:#4400B3}ol>li::marker{font-family:'Atkinson Mono';font-weight:500}.el{position:absolute;overflow:visible}.el img.f{width:100%;height:100%;object-fit:cover;display:block}`
+.pg{position:relative;overflow:hidden;break-after:page}li::marker{color:#4400B3}ol>li::marker{font-family:'Atkinson Mono';font-weight:500}.el{position:absolute;overflow:visible}.el.nh,.el.nh *{hyphens:manual!important;-webkit-hyphens:manual!important}.el img.f{width:100%;height:100%;object-fit:cover;display:block}`
   const body = pages.map(p => `<div class="pg" style="width:${p.w}mm;height:${p.h}mm;background:${p.bg}">${p.els.map(e =>
-    `<div class="el" style="left:${e.x}mm;top:${e.y}mm;width:${e.w}mm;height:${e.h}mm;${e.opacity != null ? `opacity:${e.opacity};` : ''}">${e.kind === 'img' ? `<img class="f" src="${url(e)}"${e.ref ? '' : ' style="object-fit:contain"'}>` : e.kind === 'rect' ? `<div style="${shapeCss(e).replace(/"/g, "'")}"></div>` : absUrls(e.html ?? '')}</div>`).join('')}</div>`).join('')
+    `<div class="el${e.noHyph ? ' nh' : ''}" style="left:${e.x}mm;top:${e.y}mm;width:${e.w}mm;height:${e.h}mm;${e.opacity != null ? `opacity:${e.opacity};` : ''}">${e.kind === 'img' ? `<img class="f" src="${url(e)}"${e.ref ? '' : ' style="object-fit:contain"'}>` : e.kind === 'rect' ? `<div style="${shapeCss(e).replace(/"/g, "'")}"></div>` : absUrls(e.html ?? '')}</div>`).join('')}</div>`).join('')
   const fr = document.createElement('iframe')
   fr.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0'
   document.body.appendChild(fr)

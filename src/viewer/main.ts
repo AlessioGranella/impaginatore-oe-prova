@@ -1,6 +1,7 @@
 /* Visualizzatore delle pagine (dentro un iframe, così gli stili del documento e quelli dell'app non si mescolano).
    Impagina con Vivliostyle, gestisce clic, selezione, segnaposto dei commenti, avvisi e stampa in PDF.
    L'editor lo comanda con window.imp (stessa origine). */
+import { widenSingle } from '../local/widen'
 import { CoreViewer, ReadyState } from '@vivliostyle/core'
 
 export interface SectionInfo { id: string; title: string; blocks: string[]; tight: number }
@@ -906,6 +907,7 @@ function capturePages(refs: Record<string, ImageRefLite>, base: string): CapPage
       for (const k of Array.from(el.children)) walk(k)
     }
     for (const k of Array.from(page.children)) walk(k)
+    widenSingle(els, W, grid.ML, grid.MR)
     out.push({ w: Math.round(W * 100) / 100, h: Math.round(H * 100) / 100, bg, els, tpl: lastInfo[pi]?.tpl, sec: lastInfo[pi]?.sections })
   }
   return out

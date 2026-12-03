@@ -527,3 +527,5 @@ body.is-resizing iframe { pointer-events: none; }
 :is(.cv__side, .ed__panel, .wz-layout__side) .oe-tag-chip { font-size: 12px; }
 :is(.cv__side, .ed__panel, .wz-layout__side) .insp__head h2 { font-size: 24px; line-height: 1.2; }
 :is(.cv__side, .ed__panel, .wz-layout__side) .insp__crumb { font-size: 12px; }
+
+.cv-el.no-hyph, .cv-el.no-hyph * { hyphens: manual !important; -webkit-hyphens: manual !important; }

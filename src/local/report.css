@@ -79,9 +79,9 @@ em, i { font-style: normal; } /* DS: mai il corsivo nei report */
 .band .bpn::after { content: counter(page); }
 .head { break-inside: avoid; break-after: avoid; }
 .sechead { margin-bottom: 8mm; }
-.sechead h3 { font: 400 28pt/32pt "Hedvig"; color: var(--g800); margin: 3.5mm 0 0; width: 80%; }
+.sechead h3 { font: 400 28pt/32pt "Hedvig"; color: var(--g800); margin: 3.5mm 0 0; }
 .c1 .head p.lead { margin-left: @SIDE@mm; }
-.c2 .head p.lead, .cw .head p.lead { margin-bottom: 5mm; width: 85%; }
+.c2 .head p.lead, .cw .head p.lead { margin-bottom: 5mm; }
 .flow .cols { column-gap: 6mm; column-fill: balance; }
 .c1 .flow .cols { columns: @C1COLS@; }
 .c2 .flow .cols { columns: @C2COLS@; }
@@ -169,7 +169,7 @@ tr.grp td { background: var(--b050); font-weight: 500; color: var(--b700); }
 .hk { border-top: .8pt solid var(--b500); padding-top: 5mm; min-height: @HKH@mm; box-sizing: border-box; }
 .hk:first-child { border-top-color: var(--on-dark); }
 .hn { font: 400 40pt/42pt "Hedvig"; color: var(--on-dark); margin-bottom: 3mm; }
-.hl { font-size: 9.5pt; line-height: 13pt; width: 90%; }
+.hl { font-size: 9.5pt; line-height: 13pt; }
 
 /* ornamento pixel nella colonna di margine (sezioni a colonna singola) */
 .sechead.has-orn { position: relative; }
@@ -202,7 +202,7 @@ tr.grp td { background: var(--b050); font-weight: 500; color: var(--b700); }
 .dato .dl { flex: 1; font-size: 11pt; line-height: 15pt; max-width: 105mm; padding-bottom: 1.5mm; }
 .c1 .dato { margin-left: @SIDE@mm; }
 /* citazione grande, a tutta larghezza */
-blockquote.big { font: 400 26pt/33pt "Hedvig"; color: var(--b700); width: 88%; margin: 9mm 0 10mm; padding: 1mm 0 1.5mm 8mm; border-left: 4pt solid var(--lime); hyphens: manual; }
+blockquote.big { font: 400 26pt/33pt "Hedvig"; color: var(--b700); margin: 9mm 0 10mm; padding: 1mm 0 1.5mm 8mm; border-left: 4pt solid var(--lime); hyphens: manual; }
 .c1 .flow > blockquote.big { margin-left: -@SIDE@mm; }
 /* voci brevi come card grigie, a righe */
 .cardrow { margin: 4mm 0; break-inside: avoid; }
@@ -214,7 +214,7 @@ blockquote.big { font: 400 26pt/33pt "Hedvig"; color: var(--b700); width: 88%; m
 .card .enum { margin-bottom: 3mm; }
 .c1 .flow > .cardrow { margin-left: -@SIDE@mm; }
 /* testo nella pagina viola dei numeri */
-.hlead { width: 75%; margin-top: 6mm; color: #fff; }
+.hlead { margin-top: 6mm; color: #fff; }
 .hlead p { font-size: 11pt; line-height: 15pt; }
 
 /* nessun asset grafico si deforma: marchi, icone e loghi a misura fissa restano in proporzione */
