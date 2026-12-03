@@ -485,3 +485,6 @@ button { font-family: var(--oe-font-sans); }
 .cv-selbox--multi { outline-style: dashed; }
 .cv-pt { max-width: 120px; }
 .cv-offscreen { position: fixed; left: -30000px; top: 0; width: 1200px; height: 900px; pointer-events: none; }
+.cv-op { display: flex; align-items: center; gap: var(--oe-space-s); }
+.cv-op input[type=range] { flex: 1; accent-color: var(--oe-accent); }
+.cv-op .oe-input { width: 72px; }

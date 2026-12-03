@@ -151,6 +151,11 @@ export default function CanvasEditor({ doc, update, docId, canEdit, toast, onLea
   const F = FORMATS[doc.meta.format as 'a4v' | 'a4o'] ?? FORMATS.a4v
   const [sel, setSelRaw] = useState<{ p: number; id: string } | null>(null)
   const [relSec, setRelSec] = useState<string | null>(null)
+  // tavole della versione 4: gli sfondi erano bloccati in automatico, ora tutto nasce modificabile
+  useEffect(() => {
+    if (doc.canvas?.v !== 4 || !canEdit) return
+    update(d => { for (const pg of d.canvas!.pages) for (const e of pg.els) delete e.locked; d.canvas!.v = CANVAS_V })
+  }, [doc.canvas?.v])
   const [multi, setMulti] = useState<{ p: number; ids: string[] } | null>(null)
   /** selezione di un solo elemento (toglie la selezione multipla) */
   const pick = (s: { p: number; id: string } | null) => { setMulti(null); setSelRaw(s) }
@@ -221,7 +226,8 @@ export default function CanvasEditor({ doc, update, docId, canEdit, toast, onLea
     }
     if (mode === 'move' && multi?.p === p && multi.ids.includes(e.id)) { startGroup(ev, p, pageEl); return }
     // elemento bloccato (sfondi): trascinando si disegna il riquadro di selezione, un clic lo seleziona
-    if (mode === 'move' && e.locked) { startMarquee(ev, p, pageEl, () => pick({ p, id: e.id })); return }
+    const bigEl = e.w >= pages[p]!.w * 0.9 && e.h >= pages[p]!.h * 0.9
+    if (mode === 'move' && (e.locked || (bigEl && !(sel?.p === p && sel.id === e.id)))) { startMarquee(ev, p, pageEl, () => pick({ p, id: e.id })); return }
     const wasSel = sel?.p === p && sel.id === e.id && mode === 'move' && ev.detail < 2
     pick({ p, id: e.id })
     const node = pageEl.querySelector<HTMLElement>(`.cv-el[data-id="${e.id}"]`)!
@@ -302,7 +308,8 @@ export default function CanvasEditor({ doc, update, docId, canEdit, toast, onLea
       box.style.display = 'none'
       if (!moved) { onTap(); return }
       const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y)
-      const ids = pages[p]!.els.filter(o => !o.locked && o.x < x1 && o.x + o.w > x0 && o.y < y1 && o.y + o.h > y0).map(o => o.id)
+      const PW = pages[p]!.w, PH = pages[p]!.h
+      const ids = pages[p]!.els.filter(o => !o.locked && !(o.w >= PW * 0.9 && o.h >= PH * 0.9) && o.x < x1 && o.x + o.w > x0 && o.y < y1 && o.y + o.h > y0).map(o => o.id)
       curPage.current = p
       if (ids.length > 1) { setSelRaw(null); setMulti({ p, ids }) } else pick(ids[0] ? { p, id: ids[0] } : null)
     }
@@ -619,7 +626,7 @@ export default function CanvasEditor({ doc, update, docId, canEdit, toast, onLea
             <button className="iconbtn" onClick={() => setZoom(z => Math.min(2, r2(z + 0.1)))} aria-label="Ingrandisci">+</button>
           </div>
         </div>
-        {(doc.canvas!.v ?? 1) < CANVAS_V && (
+        {(doc.canvas!.v ?? 1) < 4 && (
           <div className="oe-note oe-note--lime cv__old" role="status">
             <span>Queste pagine sono state preparate con una versione precedente del tool: alcuni paragrafi possono risultare sovrapposti e box, linee e testi non sono ancora separati. Rifai l'impaginazione per sistemarle: le modifiche fatte a mano su queste pagine si perdono, ma restano nelle versioni salvate.</span>
             <button className="oe-btn oe-btn--primary oe-btn--sm" disabled={!canEdit} onClick={onLeave}>Rifai le pagine</button>
@@ -641,7 +648,7 @@ export default function CanvasEditor({ doc, update, docId, canEdit, toast, onLea
                   const full = cw ? { left: `${-cw.x * cw.s}mm`, top: `${-cw.y * cw.s}mm`, width: `${crop!.W * cw.s}mm`, height: `${crop!.H * cw.s}mm` } : undefined
                   return (
                     <div key={e.id} data-id={e.id} className={`cv-el cv-el--${e.kind}${isSel ? ' is-sel' : ''}${e.locked ? ' is-locked' : ''}${editing === e.id ? ' is-editing' : ''}${cropping ? ' is-cropping' : ''}`}
-                      style={{ left: `${bx.x}mm`, top: `${bx.y}mm`, width: `${bx.w}mm`, height: `${bx.h}mm` }}
+                      style={{ left: `${bx.x}mm`, top: `${bx.y}mm`, width: `${bx.w}mm`, height: `${bx.h}mm`, opacity: e.opacity ?? undefined }}
                       onPointerDown={ev => startMove(ev, p, e, 'move')}
                       onDoubleClick={ev => {
                         if (e.kind === 'img') { ev.stopPropagation(); if (!cropping) startCrop(p, e); return }
@@ -738,6 +745,12 @@ export default function CanvasEditor({ doc, update, docId, canEdit, toast, onLea
             <div className="insp__group"><h3>Allinea</h3>
               <div className="cv-tb" role="toolbar" aria-label="Allinea">
                 {ALIGN.map(([k, ic, l]) => <button key={k} className="cv-tb__b" title={l} aria-label={l} onClick={() => alignMulti(k)}><Icon name={ic} /></button>)}
+              </div></div>
+            <div className="insp__group"><h3>Opacità</h3>
+              <div className="cv-op">
+                <input type="range" min="0" max="100" step="1" disabled={!canEdit} aria-label="Opacità degli elementi selezionati" value={Math.round((multiEls[0]?.opacity ?? 1) * 100)}
+                  onChange={ev => { const m = multi; const v = Number(ev.target.value) / 100; edit(d => { for (const o of d.canvas!.pages[m.p]!.els) if (m.ids.includes(o.id)) { if (v >= 1) delete o.opacity; else o.opacity = v } }, 'op-multi') }} />
+                <span>{Math.round((multiEls[0]?.opacity ?? 1) * 100)}%</span>
               </div></div>
             <div className="insp__group"><h3>Disposizione</h3>
               <div className="insp__actions">
@@ -866,6 +879,13 @@ export default function CanvasEditor({ doc, update, docId, canEdit, toast, onLea
                 <input ref={replaceIn} type="file" accept="image/*" hidden onChange={e => { addImage(e.target.files, true); e.target.value = '' }} />
               </div>
             )}
+            <div className="insp__group"><h3>Opacità</h3>
+              <div className="cv-op">
+                <input type="range" min="0" max="100" step="1" disabled={!canEdit} aria-label="Opacità" value={Math.round((selEl.opacity ?? 1) * 100)}
+                  onChange={ev => setEl(sel.p, sel.id, e => { const v = Number(ev.target.value) / 100; if (v >= 1) delete e.opacity; else e.opacity = v }, `op-${sel.id}`)} />
+                <input className="oe-input" type="number" min="0" max="100" disabled={!canEdit} aria-label="Opacità in percentuale" value={Math.round((selEl.opacity ?? 1) * 100)}
+                  onChange={ev => setEl(sel.p, sel.id, e => { const v = Math.min(100, Math.max(0, Number(ev.target.value) || 0)) / 100; if (v >= 1) delete e.opacity; else e.opacity = v }, `op-${sel.id}`)} /><span>%</span>
+              </div></div>
             <div className="insp__group"><h3>Disposizione</h3>
               <div className="insp__actions">
                 <button className="oe-btn oe-btn--ghost oe-btn--sm" disabled={!canEdit} onClick={() => order('top')}><Icon name="front" />In primo piano</button>
@@ -878,7 +898,8 @@ export default function CanvasEditor({ doc, update, docId, canEdit, toast, onLea
                 <button className="oe-btn oe-btn--secondary oe-btn--sm" disabled={!canEdit} onClick={() => setEl(sel.p, sel.id, e => { e.locked = !e.locked })}>{selEl.locked ? 'Sblocca' : 'Blocca'}</button>
                 <button className="oe-btn oe-btn--ghost oe-btn--sm btn-danger" disabled={!canEdit} onClick={remove}><Icon name="trash" />Elimina</button>
               </div>
-              {selEl.locked && <p className="hint">Elemento bloccato (gli sfondi lo sono di partenza): sbloccalo per spostarlo o ridimensionarlo.</p>}
+              {selEl.locked && <p className="hint">Elemento bloccato: sbloccalo per spostarlo o ridimensionarlo.</p>}
+              {selEl.w >= pages[sel.p]!.w * 0.9 && selEl.h >= pages[sel.p]!.h * 0.9 && <p className="hint">Elemento a tutta pagina: ora che è selezionato puoi trascinarlo e ridimensionarlo. Se trascini su uno sfondo non selezionato, disegni il riquadro di selezione.</p>}
               <p className="hint">Clicca di nuovo nello stesso punto per selezionare l'elemento che sta sotto.</p>
             </div>
           </>
@@ -959,7 +980,7 @@ export async function printCanvas(doc: Doc, ppi = 300) {
 @font-face{font-family:"Atkinson Mono";src:url(${f}AtkinsonMono-400.ttf);font-weight:400}@font-face{font-family:"Atkinson Mono";src:url(${f}AtkinsonMono-500.ttf);font-weight:500}
 .pg{position:relative;overflow:hidden;break-after:page}li::marker{color:#4400B3}ol>li::marker{font-family:'Atkinson Mono';font-weight:500}.el{position:absolute;overflow:visible}.el img.f{width:100%;height:100%;object-fit:cover;display:block}`
   const body = pages.map(p => `<div class="pg" style="width:${p.w}mm;height:${p.h}mm;background:${p.bg}">${p.els.map(e =>
-    `<div class="el" style="left:${e.x}mm;top:${e.y}mm;width:${e.w}mm;height:${e.h}mm;">${e.kind === 'img' ? `<img class="f" src="${url(e)}"${e.ref ? '' : ' style="object-fit:contain"'}>` : e.kind === 'rect' ? `<div style="${shapeCss(e).replace(/"/g, "'")}"></div>` : absUrls(e.html ?? '')}</div>`).join('')}</div>`).join('')
+    `<div class="el" style="left:${e.x}mm;top:${e.y}mm;width:${e.w}mm;height:${e.h}mm;${e.opacity != null ? `opacity:${e.opacity};` : ''}">${e.kind === 'img' ? `<img class="f" src="${url(e)}"${e.ref ? '' : ' style="object-fit:contain"'}>` : e.kind === 'rect' ? `<div style="${shapeCss(e).replace(/"/g, "'")}"></div>` : absUrls(e.html ?? '')}</div>`).join('')}</div>`).join('')
   const fr = document.createElement('iframe')
   fr.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0'
   document.body.appendChild(fr)

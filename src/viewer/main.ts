@@ -844,10 +844,10 @@ function capturePages(refs: Record<string, ImageRefLite>, base: string): CapPage
       const b = box(el)
       for (const u of urls) {
         const ref = refs[u]
-        els.push(ref ? { kind: 'img', ...b, ref, locked: big(el) } : { kind: 'img', ...b, src: rel(u), locked: big(el) })
+        els.push(ref ? { kind: 'img', ...b, ref } : { kind: 'img', ...b, src: rel(u) })
       }
       const grad = bi.replace(/,?\s*url\([^)]*\)/g, '').replace(/^\s*,/, '').trim()
-      if (grad && grad !== 'none' && /gradient/.test(grad)) els.push({ kind: 'rect', ...b, fill: grad.replace(/"/g, "'"), locked: big(el) })
+      if (grad && grad !== 'none' && /gradient/.test(grad)) els.push({ kind: 'rect', ...b, fill: grad.replace(/"/g, "'") })
       return true
     }
     const walk = (el: Element) => {

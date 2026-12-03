@@ -64,6 +64,8 @@ export interface CEl {
   fill?: string; border?: string
   /** rect: tipo di forma (rettangolo se assente); linea: spessore in pt, tratteggiata o continua */
   shape?: 'rect' | 'ellipse' | 'triangle' | 'line'; stroke?: number; dash?: boolean
+  /** opacità 0–1 (testi, forme, foto, tabelle) */
+  opacity?: number
   /** blocca l'elemento (sfondi): non si seleziona con un clic */
   locked?: boolean
 }
@@ -71,7 +73,8 @@ export interface CEl {
 export interface CPage { id: string; w: number; h: number; bg: string; els: CEl[]; tpl?: string; sec?: string[] }
 /** v: versione della cattura delle pagine (si alza quando cambia il modo di separare testi, forme e foto) */
 export interface Canvas { pages: CPage[]; created: number; v?: number }
-export const CANVAS_V = 4
+/** 5: niente più elementi bloccati in automatico (le tavole v4 si sbloccano da sole all'apertura) */
+export const CANVAS_V = 5
 
 export interface Doc {
   /** se c'è, il documento si modifica in modalità tavola */
