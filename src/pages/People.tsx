@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useSession } from '../App'
 import { addTeam, myName, removeTeam, setMyName, team } from '../local/backend'
-import TopBar from '../ui/TopBar'
+import Shell from '../ui/Shell'
 import { Icon, initials, useToast } from '../ui/ui'
 
 /** Versione senza server: il nome di chi usa il tool e l'elenco dei colleghi da citare con @. */
@@ -13,7 +13,7 @@ export default function People() {
   const [add, setAdd] = useState('')
   return (
     <>
-      <TopBar eyebrow="Layout Designer" title="Persone" />
+      <Shell nav="persone" eyebrow="Layout Designer" title="Colleghi">
       <main className="page" style={{ display: 'grid', gridTemplateColumns: '1fr 400px', gap: 48 }}>
         <section style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
           <div className="page-head__text">
@@ -43,6 +43,7 @@ export default function People() {
           <div><button className="oe-btn oe-btn--primary oe-btn--md">Salva</button></div>
         </form>
       </main>
+      </Shell>
     </>
   )
 }

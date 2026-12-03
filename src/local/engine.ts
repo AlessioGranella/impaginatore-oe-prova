@@ -28,6 +28,8 @@ export function cssFor(fmt: 'a4v' | 'a4o', mode: 'digital' | 'print', base: stri
     ...f, PWB: f.PW + 6, PHB: f.PH + 6, FNX: f.MR + bleed, FNB: f.MB + bleed, BANDPAD: f.BAND - f.MB,
     BAND1: r1(f.BAND * 0.81), BANDPAD1: r1(f.BAND * 0.81 - f.MB), BAND2: r1(f.BAND * 0.61), BANDPAD2: r1(f.BAND * 0.61 - f.MB),
     BLEED: mode === 'print' ? 'bleed: 3mm;' : '',
+    // stampa: crocini di taglio e di registro fuori dall'abbondanza
+    MARKS: mode === 'print' ? 'marks: crop cross;' : '',
   }
   return applyBrand(css.replace(/@([A-Z0-9]+)@/g, (_, k: string) => String(vals[k])), brand, base)
 }
@@ -83,6 +85,17 @@ export function cardRun(blocks: Block[]): { start: number; end: number; kind: 'h
   return null
 }
 
+/* ------------------------------------------------------------------ parti riconosciute */
+/** Tabella dei temi materiali: intestazione «Impatti … · Rischi … · Opportunità …» (template T11). */
+/** Blocchi che si possono spostare a mano sulla griglia: tutti (testo compreso), tranne le schede dei temi materiali. */
+export const MOVABLE = (b: Block) => !(b.type === 'table' && isTemi(b))
+export const isTemi = (b: TableBlock) => {
+  const h = (b.rows[0] ?? []).map(c => plain(c).toLowerCase())
+  return h.length === 3 && /impatt/.test(h[0] ?? '') && /rischi/.test(h[1] ?? '') && /opportunit/.test(h[2] ?? '')
+}
+/** Capitoli con un impaginato proprio: indice dei contenuti GRI (T13) e allegati (T14). */
+export const zoneOf = (title: string) => /\bGRI\b|indice dei contenuti/i.test(title) ? 'gri' : /allegat|appendic/i.test(title) ? 'allegati' : ''
+
 /* ------------------------------------------------------------------ renderer */
 export type ImgMap = Map<string, string>
 
@@ -92,6 +105,10 @@ class Renderer {
   B: BrandDef
   /** sezione in modalità «citazione»: le citazioni diventano grandi, a tutta larghezza */
   bigQuote = false
+  /** elementi in posizione libera, raggruppati per blocco di ancoraggio */
+  freeBy = new Map<string, Block[]>()
+  /** paragrafi della sezione corrente da mettere nel box lilla di evidenza */
+  evid = new Set<string>()
   /** larghezza in mm delle tabelle nella sezione corrente (esplicita: resta giusta anche quando la tabella si divide tra due pagine) */
   tw = 0
   constructor(public doc: Doc, public mode: 'digital' | 'print', public imgs: ImgMap, public base: string) {
@@ -140,7 +157,9 @@ class Renderer {
     const TW = this.tw || this.contentW
     const cg = `<colgroup>${weight.map(w => `<col style="width:${(w / tot * TW).toFixed(2)}mm">`).join('')}</colgroup>`
     const dense = nc >= 7 ? ' dense' : nc >= 5 ? ' mid' : ''
-    return `<div class="tbox">${this.cap(b.caption)}<table class="fit${dense}" style="width:${TW.toFixed(2)}mm">${cg}${th}<tbody>${trs}</tbody></table></div>`
+    const temi = isTemi(b) ? ' temi' : ''
+    if (temi) { const w = (TW / nc).toFixed(2); return `<div class="tbox">${this.cap(b.caption)}<table class="fit temi" style="width:${TW.toFixed(2)}mm"><colgroup>${Array(nc).fill(`<col style="width:${w}mm">`).join('')}</colgroup>${th}<tbody>${trs}</tbody></table></div>` }
+    return `<div class="tbox">${this.cap(b.caption)}<table class="fit${dense}${temi}" style="width:${TW.toFixed(2)}mm">${cg}${th}<tbody>${trs}</tbody></table></div>`
   }
 
   view(b: TableBlock): string {
@@ -198,10 +217,36 @@ class Renderer {
     return this.table(b)
   }
 
+  /** ritocco a mano sulla griglia: 1 colonna (resta nel flusso della colonna) e spazio sopra in righe da 14 pt */
   block(b: Block, cols: 1 | 2 | 'w'): string {
+    // elementi liberi ancorati a questo blocco: un contenitore alto zero appena prima, con l'elemento in assoluto
+    const free = (this.freeBy.get(b.id) ?? []).map(f => {
+      const F = f.pos!.free!
+      const tg = F.pg !== undefined && F.x !== undefined && F.y !== undefined ? ` data-target="${F.pg},${F.x},${F.y}"` : ''
+      return `<div class="free-anchor"><div class="free-el" data-free="${attr(f.id)}"${tg} style="left:${F.dx.toFixed(2)}mm;top:${F.dy.toFixed(2)}mm;width:${Math.max(20, F.w).toFixed(2)}mm">${this.blockHtml(f, 'w')}</div></div>`
+    }).join('')
+    return free + this.blockCore(b, cols)
+  }
+
+  blockCore(b: Block, cols: 1 | 2 | 'w'): string {
+    const html = this.blockHtml(b, cols)
+    const P = b.pos
+    if (!P || (!P.space && !P.span)) return html
+    // componenti (foto, box, tabelle, citazioni): di base su tutta la gabbia, a richiesta in 1 colonna.
+    // testo: di base nella colonna, a richiesta su tutta la gabbia.
+    const isMod = b.type === 'image' || b.type === 'quote' || b.type === 'table'
+    const wide = isMod ? P.span !== 1 : P.span === 2
+    let out = html
+    if (isMod && !wide) out = html.replace(/^<(\w+)/, '<$1 data-one="1"')
+    if (!isMod && wide) out = html.replace(/^<(\w+)/, '<$1 data-wide="1"')
+    const n = Math.max(0, Math.min(20, Math.round(P.space || 0)))
+    return n ? `<div class="${wide ? 'gspan' : 'gsp'}" style="height:${n * 14}pt"></div>${out}` : out
+  }
+
+  blockHtml(b: Block, cols: 1 | 2 | 'w'): string {
     const bid = ` data-bid="${attr(b.id)}"`
     switch (b.type) {
-      case 'p': return `<p${bid}>${inline(b.html)}</p>`
+      case 'p': return `<p${this.evid.has(b.id) ? ' class="evid"' : ''}${bid}>${inline(b.html)}</p>`
       case 'h4': return `<h4${bid}>${inline(b.html)}</h4>`
       case 'li': return `<p class="li"${bid}>${inline(b.html)}</p>`
       case 'quote': return `<blockquote class="${this.bigQuote ? 'big' : cols === 1 && this.F.C1COLS === 1 ? 'side' : ''}"${bid}>${inline(b.html)}</blockquote>`
@@ -231,17 +276,24 @@ class Renderer {
 
   flow(body: string[], ncols: number) {
     if (ncols <= 1) return body.join('')
-    const span = /^<(blockquote|figure|div class="(box|tbox|cardrow))/
+    const span = /^<(blockquote|figure|div class="(box|tbox|cardrow|tema|gspan))/
     const out: string[] = []
     let run: string[] = []
     for (const h of body) {
-      if (span.test(h)) { if (run.length) { out.push(`<div class="cols">${run.join('')}</div>`); run = [] } out.push(h) } else run.push(h)
+      if ((span.test(h) && !/^<[^>]*data-one="1"/.test(h)) || /^<[^>]*data-wide="1"/.test(h)) { if (run.length) { out.push(`<div class="cols">${run.join('')}</div>`); run = [] } out.push(h) } else run.push(h)
     }
     if (run.length) out.push(`<div class="cols">${run.join('')}</div>`)
     return out.join('')
   }
 
-  section(s: Section, chapname: string, first: boolean): string {
+  section(s: Section, chapname: string, first: boolean, zone = ''): string {
+    // lettera (T04): la citazione sta nella colonna stretta in alto, accanto all'inizio del testo,
+    // anche quando nel Word è scritta in fondo (dopo la firma)
+    if ((s.layout?.cols === 1) && s.blocks.some(b => b.type === 'sign')) {
+      const qs = s.blocks.filter(b => b.type === 'quote'), rest = s.blocks.filter(b => b.type !== 'quote')
+      const k = rest.findIndex(b => b.type === 'p')
+      if (qs.length && k >= 0) s = { ...s, blocks: [...rest.slice(0, k + 1), ...qs, ...rest.slice(k + 1)] }
+    }
     const F = this.F, L = s.layout || ({} as Section['layout']), sid = attr(s.id), logo = (n: string) => `${this.base}logos/${this.B.dir}${n}`
     if (L.mode === 'highlights') {
       const tab = s.blocks.find(b => b.type === 'table') as TableBlock | undefined
@@ -260,9 +312,11 @@ class Renderer {
     const body: string[] = []
     let lead = '', firstText = true
     this.bigQuote = L.look === 'citazione'
+    this.evid = new Set(L.evid ?? [])
     const run = L.look === 'card' ? cardRun(s.blocks) : null
     for (let i = 0; i < s.blocks.length; i++) {
       const b = s.blocks[i]!
+      if (this.isFree(b)) continue
       if (run && i === run.start) { body.push(this.cards(s.blocks.slice(run.start, run.end), run.kind)); i = run.end - 1; firstText = false; continue }
       if (b.type === 'p' && firstText && cols !== 'w' && !body.length && b.lead !== false) {
         lead = `<p class="lead" data-bid="${attr(b.id)}">${inline(b.html)}</p>`
@@ -270,9 +324,21 @@ class Renderer {
         continue
       }
       if (b.type === 'p' || b.type === 'h4') firstText = false
+      // tema materiale (T11): codice e nome, descrizione e tabella Impatti/Rischi/Opportunità restano insieme
+      if (b.type === 'h4') {
+        let j = i + 1
+        while (j < s.blocks.length && j - i <= 3 && s.blocks[j]!.type === 'p') j++
+        const t = s.blocks[j]
+        if (t && t.type === 'table' && isTemi(t)) {
+          body.push(`<div class="tema">${s.blocks.slice(i, j + 1).map(x => this.block(x, 'w')).join('')}</div>`)
+          i = j
+          continue
+        }
+      }
       body.push(this.block(b, cols))
     }
     this.bigQuote = false
+    this.evid = new Set()
     // dato in apertura: il numero in grande, l'unità di misura (dipendenti, tCO2e, ore…) più piccola sotto
     const hm = L.hero?.n ? L.hero.n.trim().match(/^([€$]?\s?[\d.,]+\s?(?:%|€|\+)?)\s*(.*)$/) : null
     const hero = L.look === 'dato' && L.hero?.n ? `<div class="dato"><div class="dn">${esc(hm ? hm[1]!.trim() : L.hero.n)}${hm?.[2] ? `<span class="du">${esc(hm[2])}</span>` : ''}</div><div class="dl">${esc(L.hero.l)}</div></div>` : ''
@@ -280,16 +346,26 @@ class Renderer {
     const orn = oi ? `<img class="orn" src="${oi}" alt="">` : ''
     const tight = Math.min(Number(L.tight || 0), 3)
     const cls = `sec ${ccls}${band ? ' hasband' : ''}${tight ? ` tight t${tight}` : ''}${L.newpage && !first ? ' newpage' : ''}`
-    return `<section class="${cls}" id="${sid}" data-bid="${sid}">${band}<div class="head">${band ? `<div class="chapmark">${esc(chapname)}</div>` : ''}<div class="sechead${orn ? ' has-orn' : ''}">${orn}${s.title ? `<h3>${esc(s.title)}</h3>` : ''}</div>${hero}${lead}</div><div class="flow">${this.flow(body, ncols)}</div></section>`
+    return `<section class="${cls}" id="${sid}" data-bid="${sid}"${zone ? ` data-zone="${zone}"` : ''}>${band}<div class="head">${band ? `<div class="chapmark">${esc(chapname)}</div>` : ''}<div class="sechead${orn ? ' has-orn' : ''}">${orn}${s.title ? `<h3>${esc(s.title)}</h3>` : ''}</div>${hero}${lead}</div><div class="flow">${this.flow(body, ncols)}</div></section>`
   }
 
+  isFree(b: Block) { return !!b.pos?.free && this.anchors.has(b.pos.free.anchor) && b.pos.free.anchor !== b.id }
+  anchors = new Set<string>()
+
   html(): string {
+    // elementi liberi: valgono solo se il blocco di ancoraggio esiste (e non è a sua volta libero)
+    for (const ch of this.doc.chapters) for (const s of ch.sections) for (const b of s.blocks) if (!b.pos?.free) this.anchors.add(b.id)
+    for (const ch of this.doc.chapters) for (const s of ch.sections) for (const b of s.blocks) {
+      if (this.isFree(b)) { const a = b.pos!.free!.anchor; this.freeBy.set(a, [...(this.freeBy.get(a) ?? []), b]) }
+    }
     const F = this.F, d = this.doc, logo = (n: string) => `${this.base}logos/${this.B.dir}${n}`, dark = this.B.vars['--b900']
     const parts: string[] = [`<div class="pfl"><img src="${logo('logo-mark-black.svg')}" alt=""></div><div class="pfr"></div>`]
     const PWB = F.PW + 6, PHB = F.PH + 6
     const ci0 = this.img(d.cover.image, PWB, PHB)
+    // elementi fissi spostabili come in Canva: data-dk = chiave dello spostamento, data-ek = testo modificabile sul posto
+    const mv = (o: Doc['cover']['pos'], k: string, key: string) => { const v = o?.[k]; return ` data-dk="${key}"${v ? ` style="transform:translate(${v.dx}mm,${v.dy}mm)"` : ''}` }
     parts.push(`<div class="cover" data-bid="${attr(d.cover.id || 'cover')}"><div class="ph" style="${ci0 ? `background-image:url(${ci0})` : `background:${dark}`}"></div><div class="shade-top"></div><div class="shade-bot"></div>`
-      + `<img class="logo" src="${logo('logo-white.svg')}" alt="${this.B.name}"><div class="ctitle"><h1>${esc(d.cover.title || '')}</h1><div class="csub">${esc(d.cover.subtitle || '')}</div></div></div>`)
+      + `<img class="logo" src="${logo('logo-white.svg')}" alt="${this.B.name}"${mv(d.cover.pos, 'logo', 'cover:logo')}><div class="ctitle"${mv(d.cover.pos, 'title', 'cover:title')}><h1 data-ek="cover.title">${esc(d.cover.title || '')}</h1><div class="csub" data-ek="cover.subtitle">${esc(d.cover.subtitle || '')}</div></div></div>`)
     if (d.toc?.show !== false && d.chapters.length) {
       const tl = d.chapters.map((ch, i) => `<div class="tc"><a href="#${attr(ch.id)}"><span class="tn">${pad(i + 1)}</span>${esc(ch.title)}</a></div>`
         + ch.sections.filter(s => s.title).map(s => `<div class="ts"><a class="tlink" href="#${attr(s.id)}">${esc(s.title)}</a></div>`).join('')).join('')
@@ -299,11 +375,12 @@ class Renderer {
       const oi = this.img(ch.image, PWB, PHB)
       const chapname = `${pad(i + 1)} ${ch.title}`
       parts.push(`<div class="opener" id="${attr(ch.id)}" data-bid="${attr(ch.id)}"><div class="ph" style="${oi ? `background-image:url(${oi})` : `background:${dark}`}"></div><div class="shade-top"></div><div class="shade-bot soft"></div>`
-        + `<div class="otext"><span class="chip">${esc(chapname)}</span><h2>${esc(ch.title)}</h2></div><ul class="osec">${ch.sections.filter(s => s.title).map(s => `<li>${esc(s.title)}</li>`).join('')}</ul>`
+        + `<div class="otext"${mv(ch.pos, 'text', `ch:${ch.id}:text`)}><span class="chip">${esc(chapname)}</span><h2 data-ek="ch.${attr(ch.id)}.title">${esc(ch.title)}</h2></div><ul class="osec"${mv(ch.pos, 'sec', `ch:${ch.id}:sec`)}>${ch.sections.filter(s => s.title).map(s => `<li>${esc(s.title)}</li>`).join('')}</ul>`
         + `<img class="omark" src="${logo('logo-mark-white.svg')}" alt=""><div class="chapmark">${esc(chapname)}</div></div>`)
-      ch.sections.forEach((s, si) => parts.push(this.section(s, chapname, si === 0)))
+      const zone = zoneOf(ch.title)
+      ch.sections.forEach((s, si) => parts.push(this.section(s, chapname, si === 0, zone)))
     })
-    if (d.back?.show !== false) parts.push(`<div class="back" data-bid="back"><img class="logo" src="${logo('logo-white.svg')}" alt="${this.B.name}"></div>`)
+    if (d.back?.show !== false) parts.push(`<div class="back" data-bid="back"><img class="logo" src="${logo('logo-white.svg')}" alt="${this.B.name}"${mv(d.back?.pos, 'logo', 'back:logo')}></div>`)
     return `<!doctype html><html lang="it"><head><meta charset="utf-8"><title>${esc(d.meta.title || d.cover.title)} — ${this.B.name}</title>`
       + `<style>${cssFor(d.meta.format === 'a4o' ? 'a4o' : 'a4v', this.mode, this.base, this.B)}</style></head><body>${parts.join('')}</body></html>`
   }

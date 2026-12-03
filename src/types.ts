@@ -10,12 +10,22 @@ export interface ImageRef { asset: string; cx: number; cy: number; zoom: number 
 export type TextType = 'p' | 'h4' | 'li' | 'quote' | 'note' | 'sign'
 export type View = 'tabella' | 'kpi' | 'timeline' | 'valori' | 'elenco' | 'barre' | 'segmenti' | 'codici'
 
-export interface TextBlock { id: string; type: TextType; html: string; lead?: boolean }
+/** Ritocco a mano sulla griglia del report (solo bilancio): larghezza in colonne e spazio sopra in righe di testo (14 pt). */
+export interface BlockPos { span?: 1 | 2; space?: number
+  /** posizione libera sulla pagina: legata al blocco `anchor` (segue la sua pagina), spostata di dx/dy mm dal suo angolo
+      in alto a sinistra, larga w mm. Fuori dal flusso: il testo non si sposta. */
+  free?: { anchor: string; dx: number; dy: number; w: number
+    /** punto di arrivo voluto (pagina, mm): dopo l'impaginazione il tool riporta l'elemento esattamente lì */
+    pg?: number; x?: number; y?: number } }
+/** spostamenti liberi (mm) degli elementi fissi di copertina, aperture e retro, per chiave (logo, titolo…) */
+export type Offsets = Record<string, { dx: number; dy: number }>
+export interface TextBlock { id: string; type: TextType; html: string; lead?: boolean; pos?: BlockPos }
 export interface TableBlock {
   id: string; type: 'table'; view: View; header: boolean; caption: string
   rows: string[][]; icons: (string | null)[]
+  pos?: BlockPos
 }
-export interface ImageBlock { id: string; type: 'image'; image: ImageRef | null; caption: string; ratio: number; hint?: string }
+export interface ImageBlock { id: string; type: 'image'; image: ImageRef | null; caption: string; ratio: number; hint?: string; pos?: BlockPos }
 export type Block = TextBlock | TableBlock | ImageBlock
 
 export interface Layout {
@@ -31,19 +41,46 @@ export interface Layout {
   hero?: { n: string; l: string } | null
   /** bilancio: posto buono per una foto in fondo (deciso dal regista per il ritmo) */
   bandSlot?: boolean
+  /** bilancio: paragrafi messi in evidenza nel box lilla (li sceglie il tool, mai l'utente) */
+  evid?: string[]
 }
 /** Modalità di impaginazione delle sezioni del bilancio. */
 export type Look = 'colonne' | 'margine' | 'largo' | 'numeri' | 'dato' | 'card' | 'citazione'
 export interface Section { id: string; title: string; kicker?: string; layout: Layout; blocks: Block[]
   /** brochure: pagina che continua la sezione precedente (non va nell'indice) */
   cont?: boolean }
-export interface Chapter { id: string; title: string; image: ImageRef | null; sections: Section[] }
+export interface Chapter { id: string; title: string; image: ImageRef | null; sections: Section[]; pos?: Offsets }
+/* Modalità tavola (come Canva): ogni pagina è una tavola fissa con elementi separati, in mm. */
+export interface CEl {
+  id: string
+  /** text = testo modificabile sul posto; html = box, tabelle, sfumature (si spostano e ridimensionano); img = foto o logo; rect = forma */
+  kind: 'text' | 'html' | 'img' | 'rect'
+  x: number; y: number; w: number; h: number
+  /** testo e html: frammento con gli stili già applicati */
+  html?: string
+  /** img: foto dell'archivio (ritagliata a misura) oppure file statico (logo) */
+  ref?: ImageRef | null; src?: string
+  /** rect: riempimento (colore o sfumatura) e bordi (CSS, es. «border-left:3px solid #4400B3») */
+  fill?: string; border?: string
+  /** rect: tipo di forma (rettangolo se assente); linea: spessore in pt, tratteggiata o continua */
+  shape?: 'rect' | 'ellipse' | 'triangle' | 'line'; stroke?: number; dash?: boolean
+  /** blocca l'elemento (sfondi): non si seleziona con un clic */
+  locked?: boolean
+}
+/** tpl: template riconosciuto dal tool (T01–T15); sec: sezioni del documento che la pagina contiene (per rifarla) */
+export interface CPage { id: string; w: number; h: number; bg: string; els: CEl[]; tpl?: string; sec?: string[] }
+/** v: versione della cattura delle pagine (si alza quando cambia il modo di separare testi, forme e foto) */
+export interface Canvas { pages: CPage[]; created: number; v?: number }
+export const CANVAS_V = 4
+
 export interface Doc {
+  /** se c'è, il documento si modifica in modalità tavola */
+  canvas?: Canvas
   meta: { title: string; format: Fmt; kind?: Kind; brand?: Brand }
-  cover: { id: string; title: string; subtitle: string; image: ImageRef | null }
+  cover: { id: string; title: string; subtitle: string; image: ImageRef | null; pos?: Offsets }
   toc: { show: boolean; title: string }
   chapters: Chapter[]
-  back: { show: boolean; image?: ImageRef | null }
+  back: { show: boolean; image?: ImageRef | null; pos?: Offsets }
 }
 
 export interface User { id: string; email: string; name: string; is_admin: boolean }

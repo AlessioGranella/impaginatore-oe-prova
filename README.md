@@ -116,3 +116,23 @@ Il resto lo decide `src/local/regista.ts` in base al contenuto, seguendo regole 
 - «Un'altra impaginazione» propone una variante con lo stesso contenuto; le scelte fatte a mano
   nell'Inspector restano («Lascia scegliere al tool» le riconsegna al regista).
 - Nessun asset grafico si deforma: marchi, icone e loghi a misura fissa restano in proporzione.
+
+## Report di sostenibilità: wizard, template di pagina e designer (ramo `report-designer`)
+
+- **Interfaccia**: navigazione verticale a sinistra (`src/ui/Shell.tsx`, DS `.oe-shell` + `.oe-dashnav` + `.oe-topbar`).
+  Nell'editor la barra laterale contiene la struttura del documento.
+- **Nuovo report** (`#/nuovo`, `src/pages/Wizard.tsx`): sei passi in orizzontale, cioè Documento (tipo, brand, titolo, formato) →
+  Testo (Word) → Struttura (come il tool ha letto il Word e quale template userà) → Immagini (caricamento, sistemazione
+  automatica, sostituzione di ogni foto) → Impaginazione (il tool impagina e si controlla) → Esporta (PDF digitale, PDF per la
+  stampa con abbondanze e crocini, Canva).
+- **I template li sceglie solo il tool.** Sono quelli del Report di Sostenibilità OE 2025 (T01–T15, wireframe in
+  `progetti/Bilancio di Sostenibilità/03. Template di pagina`). Il regista (`regista.ts`) usa solo modalità del catalogo:
+  colonne T06/T08/T09, colonna unica T07, lettera T04 (firma riconosciuta dal Word), highlights T05, temi materiali T11,
+  indice GRI T13, allegati T14, foto di fine sezione T10. Il box lilla di evidenza lo mette il tool: uno per ogni sezione con
+  molto testo continuo, due se è molto lunga.
+- **Il designer** (`designer.ts`): dopo l'impaginazione riguarda le pagine (`viewer/main.ts → pageInfo`: template di
+  ogni pagina, riempimento, difetti) e corregge da solo. Compatta le sezioni che lasciano poche righe, sposta o toglie le foto
+  di fine sezione che lasciano pagine quasi vuote o restano da sole, e aggiunge un box lilla dove ci sono tre pagine di solo
+  testo. Quello che non riesce a correggere lo elenca pagina per pagina.
+- **Canva**: il caricamento diretto sul profilo richiede OAuth con il segreto dell'app, quindi arriva con la versione con
+  server. Nella prova si scarica il PDF e lo si importa in Canva («Importa file»).

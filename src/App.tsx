@@ -6,6 +6,7 @@ import Login from './pages/Login'
 import Documents from './pages/Documents'
 import People from './pages/People'
 import Editor from './editor/Editor'
+import Wizard from './pages/Wizard'
 
 /* Navigazione con l'hash (#/doc/<id>): funziona dietro qualsiasi server senza configurazioni. */
 export function useRoute() {
@@ -43,6 +44,7 @@ export default function App() {
     const m = route.path.match(/^\/doc\/([0-9a-f]+)$/)
     if (m) page = <Editor key={m[1]} id={m[1]} focusComment={route.params.get('commento')} />
     else if (route.path === '/persone') page = <People />
+    else if (route.path === '/nuovo') page = <Wizard key={route.params.get('k') ?? ''} />
     else page = <Documents />
   }
   return (

@@ -1,22 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, api } from '../api'
+import { ApiError, api, nid } from '../api'
 import { go, useSession } from '../App'
 import { team } from '../local/backend'
 import { buildFile, canLink, download, fileName, linkFile, linkedName, unlink, writeLinked } from '../local/file'
-import type { Comment, Doc, DocFull, User } from '../types'
-import TopBar from '../ui/TopBar'
+import type { Block, Comment, Doc, DocFull, User } from '../types'
+import { CANVAS_V } from '../types'
+import Shell from '../ui/Shell'
 import { Icon, Menu, Modal, useToast } from '../ui/ui'
 import Comments, { Composer } from './Comments'
 import AiPanel from './AiPanel'
 import { inline } from '../local/engine'
 import Inspector from './Inspector'
-import LivePreview, { type LivePreviewHandle, type Mark, type Pin, type TextSel, type Warn } from './LivePreview'
+import LivePreview, { type PagePrompt, type LivePreviewHandle, type Mark, type Pin, type TextSel, type Warn } from './LivePreview'
 import Outline from './Outline'
 import { blockExcerpt, blockLabel, clone, locate, selFromId, type Sel } from './store'
 import { Versions } from './Versions'
 import { PhotoDrop, PhotoReport } from './PhotoReport'
 import type { Placement } from '../local/place'
-import { compose, splitOverflowing } from '../local/regista'
+import { compose, lookOf, pickEvid, setLook, splitOverflowing } from '../local/regista'
+import { design } from '../local/designer'
+import CanvasEditor, { printCanvas, type Relayout } from './CanvasEditor'
+import { FORMATS } from '../local/engine'
+import { analyzePhoto } from '../local/photo'
 
 type Tab = 'modifica' | 'ai' | 'commenti' | 'versioni'
 /** pausa dopo l'ultima modifica prima di reimpaginare (nell'iframe nascosto: chi scrive non vede niente muoversi) */
@@ -57,6 +62,8 @@ export default function Editor({ id, focusComment }: { id: string; focusComment:
   const [quoteBox, setQuoteBox] = useState<(TextSel & { top: number; left: number }) | null>(null)
   const [aiQuoteSel, setAiQuote] = useState<{ bid: string; quote: string } | null>(null)
   const [aiPrefill, setAiPrefill] = useState<string | null>(null)
+  // «Modifica con un prompt» su una pagina dell'anteprima
+  const [pageFocus, setPageFocus] = useState<{ n: number; ids: string[]; label: string } | null>(null)
 
   // anteprima
   const preview = useRef<LivePreviewHandle>(null)
@@ -64,6 +71,7 @@ export default function Editor({ id, focusComment }: { id: string; focusComment:
   const [busy, setBusy] = useState(false)
   const [fitting, setFitting] = useState(false)
   const [warnings, setWarnings] = useState<Warn[]>([])
+  const [pageIssues, setPageIssues] = useState(0)
   const [pvInfo, setPvInfo] = useState('Preparo l\'anteprima…')
   const inFlight = useRef(false)
   const pending = useRef<Doc | null>(null)
@@ -142,6 +150,16 @@ export default function Editor({ id, focusComment }: { id: string; focusComment:
     try {
       const r = await preview.current!.render(data)
       setWarnings(r.warnings)
+      setPageIssues(r.info.filter(p => p.issues.length).length)
+      // elementi liberi: si riportano esattamente nel punto in cui sono stati lasciati (una correzione sola)
+      if (r.fix.length && !label) update(d => {
+        for (const f of r.fix) for (const ch of d.chapters) for (const s of ch.sections) for (const b of s.blocks) {
+          const F = b.id === f.bid ? b.pos?.free : undefined
+          if (!F) continue
+          if (Math.abs(f.ddx) > 0.4 || Math.abs(f.ddy) > 0.4) { F.dx = Math.round((F.dx + f.ddx) * 100) / 100; F.dy = Math.round((F.dy + f.ddy) * 100) / 100 }
+          delete F.pg; delete F.x; delete F.y
+        }
+      }, 'freefix')
       setPvInfo(`${label ?? 'Anteprima aggiornata'} · ${r.pages} pagine`)
       if (!label) setRenderedJson(JSON.stringify(data))
     } catch (e) {
@@ -194,12 +212,32 @@ export default function Editor({ id, focusComment }: { id: string; focusComment:
     } finally { setFitting(false); setBusy(false) }
   }
   useEffect(() => {
-    if (viewing || !draft || autoSplit.current || busy || !warnings.length) return
-    // dopo la prima anteprima: brochure → si dividono le pagine troppo piene; bilancio → si compattano le sezioni che lasciano pagine quasi vuote
+    if (viewing || !draft || draft.canvas || autoSplit.current || busy || (!warnings.length && !pageIssues)) return
+    // dopo la prima anteprima: brochure → si dividono le pagine troppo piene; bilancio → il designer controlla e corregge
     autoSplit.current = true
     if (draft.meta.kind === 'brochure') { if (warnings.some(w => w.kind === 'lunga')) fixLong(true) }
-    else autoFit(true)
-  }, [warnings, busy])
+    else designPass()
+  }, [warnings, pageIssues, busy])
+
+  /** bilancio: il designer riguarda le pagine e corregge da solo (compattazione, box lilla per il ritmo) */
+  const designPass = async () => {
+    if (!draft) return
+    setFitting(true); setBusy(true)
+    try {
+      const r = await design(draft, d => preview.current!.render(d))
+      setWarnings(r.out.warnings)
+      setPageIssues(r.out.info.filter(p => p.issues.length).length)
+      setPvInfo(`Anteprima controllata dal tool · ${r.out.pages} pagine`)
+      if (r.changed) {
+        // il designer cambia solo l'impaginazione delle sezioni (compattezza, box lilla, foto in fondo):
+        // si copia solo quella, così non si perdono le modifiche fatte nel frattempo ai blocchi
+        const lay = new Map(r.doc.chapters.flatMap(c => c.sections.map(s => [s.id, s.layout] as const)))
+        update(d => { for (const ch of d.chapters) for (const s of ch.sections) { const L = lay.get(s.id); if (L) s.layout = { ...L } } })
+        setRenderedJson(JSON.stringify(r.doc))
+        toast(`${r.log.join(' ')} Ricordati di salvare.`)
+      }
+    } finally { setFitting(false); setBusy(false) }
+  }
 
   const autoFit = async (quiet = false) => {
     if (!draft) return
@@ -237,7 +275,7 @@ export default function Editor({ id, focusComment }: { id: string; focusComment:
   }, [draftJson])
 
   useEffect(() => {
-    if (!draft || viewing || draftJson === renderedJson) return
+    if (!draft || viewing || draftJson === renderedJson || draft.canvas) return
     const t = window.setTimeout(() => render(draft), renderedJson ? AUTO_PREVIEW_MS : 50)
     return () => window.clearTimeout(t)
   }, [draftJson, viewing])
@@ -294,7 +332,7 @@ export default function Editor({ id, focusComment }: { id: string; focusComment:
     if (!doc) return
     setPrintHelp('')
     setPrinting(mode)
-    try { await preview.current!.print(doc, mode) } catch (e) { toast((e as Error).message, true) } finally { setPrinting('') }
+    try { if (doc.canvas) await printCanvas(doc, mode === 'print' ? 300 : 150); else await preview.current!.print(doc, mode) } catch (e) { toast((e as Error).message, true) } finally { setPrinting('') }
   }
 
   /* ------------------------------------------------------------ foto aggiunte dopo: analisi e sistemazione */
@@ -380,6 +418,7 @@ export default function Editor({ id, focusComment }: { id: string; focusComment:
   /* ------------------------------------------------------------ AI: bersaglio = punto selezionato */
   const aiQuote = aiQuoteSel && aiQuoteSel.bid === selId ? aiQuoteSel.quote : undefined
   const aiFocus = useMemo(() => {
+    if (pageFocus) return { id: pageFocus.ids[0] ?? null, ids: pageFocus.ids, label: pageFocus.label }
     const d = shownDoc
     if (!d || !sel) return { id: null, label: 'documento intero' }
     if (sel.kind === 'cover') return { id: 'cover', label: 'copertina', quote: aiQuote }
@@ -388,8 +427,188 @@ export default function Editor({ id, focusComment }: { id: string; focusComment:
     if (w.block) return { id: sel.id, label: `${blockLabel(w.block)} «${blockExcerpt(w.block, 50)}» (sezione «${w.sec?.title || w.ch.title}»)`, quote: aiQuote }
     if (w.sec) return { id: sel.id, label: `sezione «${w.sec.title || w.ch.title}»`, quote: aiQuote }
     return { id: sel.id, label: `capitolo «${w.ch.title}»`, quote: aiQuote }
-  }, [sel, shownDoc, aiQuote])
+  }, [sel, shownDoc, aiQuote, pageFocus])
+  /** ritocco a mano: il componente trascinato entra nel flusso prima o dopo il blocco di destinazione */
+  const onMoveBlock = (bid: string, target: string, where: 'before' | 'after') => {
+    if (!draft) return
+    update(d => {
+      let moved: Block | null = null
+      for (const ch of d.chapters) for (const s of ch.sections) {
+        const i = s.blocks.findIndex(b => b.id === bid)
+        if (i >= 0) { moved = s.blocks.splice(i, 1)[0]!; s.layout.auto = false }
+      }
+      if (!moved) return
+      for (const ch of d.chapters) for (const s of ch.sections) {
+        const j = s.blocks.findIndex(b => b.id === target)
+        if (j >= 0) { s.blocks.splice(where === 'before' ? j : j + 1, 0, moved); s.layout.auto = false; return }
+      }
+    })
+    autoSplit.current = false
+    setSel({ kind: 'block', id: bid })
+    toast('Spostato. Il tool reimpagina e ricontrolla le pagine; ⌘Z per annullare.')
+  }
+  /** foto trascinate dal computer sulla pagina: diventano blocchi immagine nel punto di aggancio, ritagliati sul soggetto */
+  const onDropFiles = async (files: File[], target: string, where: 'before' | 'after') => {
+    const made: Block[] = []
+    for (const f of files) {
+      try {
+        const fd = new FormData(); fd.append('file', f)
+        const a = await api.form<{ id: string }>(`/documents/${id}/assets`, fd)
+        const info = await analyzePhoto(f)
+        const ratio = Math.round(Math.min(1.25, Math.max(0.42, info.height / info.width)) * 1000) / 1000
+        made.push({ id: nid(), type: 'image', image: { asset: a.id, cx: info.cx, cy: info.cy, zoom: 1 }, caption: '', ratio })
+      } catch (e) { toast(`${f.name}: ${(e as Error).message}`, true) }
+    }
+    if (!made.length) return
+    update(d => {
+      for (const ch of d.chapters) for (const s of ch.sections) {
+        const j = s.blocks.findIndex(b => b.id === target)
+        if (j >= 0) { s.blocks.splice(where === 'before' ? j : j + 1, 0, ...made); s.layout.auto = false; return }
+      }
+    })
+    autoSplit.current = false
+    setSel({ kind: 'block', id: made[0]!.id })
+    toast(made.length === 1 ? 'Foto aggiunta: la sposti con «Sposta», la togli con «Elimina».' : `${made.length} foto aggiunte.`)
+  }
+  /** come in Canva: posizione libera, larghezza, testo scritto sulla pagina, eliminazione */
+  const editBlock = (bid: string, fn: (b: Block, sec: { layout: { auto?: boolean } }, list: Block[], i: number) => void) => {
+    update(d => {
+      for (const ch of d.chapters) for (const s of ch.sections) {
+        const i = s.blocks.findIndex(b => b.id === bid)
+        if (i >= 0) { fn(s.blocks[i]!, s, s.blocks, i); s.layout.auto = false; return }
+      }
+    })
+    autoSplit.current = false
+  }
+  const onPlaceDecor = (key: string, ddx: number, ddy: number) => {
+    update(d => {
+      const add = (o: Record<string, { dx: number; dy: number }>, k: string) => { const v = o[k] ?? { dx: 0, dy: 0 }; o[k] = { dx: Math.round((v.dx + ddx) * 100) / 100, dy: Math.round((v.dy + ddy) * 100) / 100 } }
+      const [zone, a, b] = key.split(':')
+      if (zone === 'cover') add(d.cover.pos ??= {}, a!)
+      else if (zone === 'back') add(d.back.pos ??= {}, a!)
+      else if (zone === 'ch') { const ch = d.chapters.find(c => c.id === a); if (ch) add(ch.pos ??= {}, b!) }
+    })
+    toast('Spostato. ⌘Z per annullare.')
+  }
+  const onPlaceBlock = (bid: string, free: { anchor: string; dx: number; dy: number; w: number; pg?: number; x?: number; y?: number }) => {
+    editBlock(bid, b => { b.pos = { ...b.pos, free } })
+    setSel({ kind: 'block', id: bid })
+  }
+  const onResizeBlock = (bid: string, wmm: number, isFree: boolean) => {
+    const full = FORMATS[(draft?.meta.format ?? 'a4v') as 'a4v'].PW - 36
+    editBlock(bid, b => {
+      if (isFree && b.pos?.free) b.pos = { ...b.pos, free: { ...b.pos.free, w: wmm } }
+      else b.pos = { ...b.pos, span: wmm > full * 0.75 ? 2 : 1 }
+    })
+  }
+  const onInlineEdit = (bid: string, html: string) => {
+    if (bid.startsWith('ek:')) {
+      // testi fissi di copertina e aperture: testo semplice
+      const t = html.replace(/<br\s*\/?>/g, ' ').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
+      const k = bid.slice(3)
+      update(d => {
+        if (k === 'cover.title') d.cover.title = t
+        else if (k === 'cover.subtitle') d.cover.subtitle = t
+        else { const m = k.match(/^ch\.(.+)\.title$/); const ch = m && d.chapters.find(c => c.id === m[1]); if (ch) ch.title = t }
+      })
+      return
+    }
+    // solo grassetto e a capo, come nel pannello
+    const clean = html.replace(/<(\/?)b>/g, '<$1strong>').replace(/<br\s*\/?>/g, '<br>').replace(/<(?!\/?strong>|br>)[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim()
+    editBlock(bid, b => { if ('html' in b && b.html !== clean) b.html = clean })
+  }
+  const onDeleteBlock = (bid: string) => {
+    editBlock(bid, (_b, _s, list, i) => { list.splice(i, 1) })
+    setSel(null)
+    toast('Eliminato. ⌘Z per annullare.')
+  }
+  /* ------------------------------------------------------------ modalità tavola (come Canva) */
+  const [converting, setConverting] = useState(false)
+  const toCanvas = async () => {
+    if (!draft || !preview.current) return
+    setConverting(true)
+    try {
+      const caps = await preview.current.capture(draft)
+      update(d => { d.canvas = { created: Date.now(), v: CANVAS_V, pages: caps.map(p => ({ id: nid(), w: p.w, h: p.h, bg: p.bg, tpl: p.tpl, sec: p.sec, els: p.els.map(e => ({ ...e, id: nid() })) })) } })
+      toast('Pagine pronte: sposta, ridimensiona e scrivi liberamente.')
+    } catch (e) { toast((e as Error).message, true) } finally { setConverting(false) }
+  }
+  /** rifà solo le pagine di una sezione (template scelto o soluzione nuova): il resto delle tavole non si tocca */
+  const [relaying, setRelaying] = useState('')
+  const relayout = async (pi: number, ch: Relayout) => {
+    if (!draft?.canvas || !preview.current) return
+    const old = draft.canvas.pages
+    const flow: Doc = clone(draft); delete flow.canvas
+    const chap = flow.chapters.find(c => c.sections.some(s => s.id === ch.sid))
+    const s = chap?.sections.find(x => x.id === ch.sid)
+    if (!chap || !s) { toast('Non trovo la sezione di questa pagina: usa «Rifai le pagine».', true); return }
+    const prev = chap.sections[chap.sections.indexOf(s) - 1]?.id
+    const L = s.layout
+    if (ch.regen) {
+      // un'altra soluzione tra quelle del catalogo valide per questo contenuto, diversa da quella di adesso
+      const looks = ch.looks?.length ? ch.looks : [lookOf(s)]
+      const opts = looks.flatMap(l => [false, true].flatMap(np => [false, true].map(ev => ({ l, np, ev }))))
+        .filter(o => !(o.l === lookOf(s) && o.np === !!L.newpage && o.ev === !!L.evid?.length))
+      const o = opts[Math.floor(Math.random() * opts.length)]
+      if (o) { setLook(s, o.l, flow.meta.format, true); L.newpage = o.np; L.evid = o.ev ? pickEvid(s, 1) : [] }
+    }
+    if (ch.look) setLook(s, ch.look, flow.meta.format, true)
+    if (ch.newpage !== undefined) L.newpage = ch.newpage
+    if (ch.evid !== undefined) L.evid = ch.evid ? pickEvid(s, 1) : []
+    if (ch.band === null) { L.band = null; L.bandSlot = false }
+    L.auto = false
+    setRelaying(ch.regen ? 'Cerco un\'altra soluzione per la pagina…' : 'Rifaccio la pagina con il template scelto…')
+    try {
+      const r = await design(flow, d => preview.current!.render(d))
+      const caps = await preview.current.capture(r.doc)
+      const ids = new Set(chap.sections.map(x => x.id))
+      // pagine da rifare: dall'ultima pagina della sezione prima (che può condividere la pagina) alla fine del capitolo
+      const range = (ps: { sec?: string[] }[]) => {
+        const has = (i: number, id?: string) => !!id && !!ps[i]!.sec?.includes(id)
+        let a = ps.findIndex((_, i) => has(i, ch.sid))
+        if (prev) { const lp = ps.map((_, i) => i).filter(i => has(i, prev)).pop(); if (lp !== undefined && lp < a) a = lp }
+        let b = a
+        ps.forEach((p, i) => { if (i >= a && p.sec?.some(x => ids.has(x))) b = i })
+        return [a, b] as const
+      }
+      const [oa, ob] = range(old), [na, nb] = range(caps)
+      if (oa < 0 || na < 0) throw new Error('Non riesco a ritrovare le pagine della sezione: usa «Rifai le pagine».')
+      const fresh = caps.slice(na, nb + 1).map(p => ({ id: nid(), w: p.w, h: p.h, bg: p.bg, tpl: p.tpl, sec: p.sec, els: p.els.map(e => ({ ...e, id: nid() })) }))
+      const newChap = r.doc.chapters.find(c => c.id === chap.id)!
+      update(d => {
+        const dc = d.chapters.find(c => c.id === chap.id)
+        if (dc) for (const sec of dc.sections) { const ns = newChap.sections.find(x => x.id === sec.id); if (ns) sec.layout = ns.layout }
+        d.canvas!.pages.splice(oa, ob - oa + 1, ...fresh)
+      })
+      const t = fresh.find(p => p.sec?.includes(ch.sid))?.tpl
+      toast(`${ob - oa + 1 === fresh.length ? `Rifatte ${fresh.length === 1 ? 'la pagina' : `${fresh.length} pagine`}` : `Rifatte le pagine (${ob - oa + 1} → ${fresh.length})`}${t ? `: ora ${t}` : ''}.`)
+      return oa + (fresh.findIndex(p => p.sec?.includes(ch.sid)) >= 0 ? fresh.findIndex(p => p.sec?.includes(ch.sid)) : 0)
+    } catch (e) { toast((e as Error).message, true) } finally { setRelaying('') }
+    void pi
+  }
+  const leaveCanvas = () => {
+    if (!confirm('Rifare l\'impaginazione automatica dal contenuto? Le modifiche fatte sulle pagine si perdono (restano nelle versioni salvate).')) return
+    update(d => { delete d.canvas })
+    setRenderedJson('')
+    autoSplit.current = false
+  }
+  // modifica libera di default: appena l'impaginazione automatica è pronta e controllata, il documento diventa tavole
+  useEffect(() => {
+    if (!draft || draft.canvas || viewing || !canEdit || converting || busy || fitting || inFlight.current) return
+    if (!renderedJson || renderedJson !== draftJson) return
+    if ((warnings.length || pageIssues) && !autoSplit.current) return // il designer deve ancora passare
+    const t = window.setTimeout(() => { toCanvas() }, 400)
+    return () => window.clearTimeout(t)
+  }, [draftJson, renderedJson, busy, fitting, warnings, pageIssues, converting, viewing])
+  const onPagePrompt = (p: PagePrompt) => {
+    setPageFocus({ n: p.n, ids: p.ids, label: `pagina ${p.n}${p.titles[0] ? ` («${p.titles[0]}»)` : ''}` })
+    setTab('ai'); setAiPrefill('')
+  }
+  // un clic su un elemento o una voce della struttura torna a mirare a quell'elemento
+  useEffect(() => { setPageFocus(null) }, [sel])
   const applyAi = (d: Doc, touched: string[]) => {
+    // bilancio: il tool reimpagina (template e box lilla) e poi ripassa il controllo da designer
+    if (d.meta.kind !== 'brochure') { compose(d); autoSplit.current = false }
     update(x => { Object.assign(x, d) })
     const first = touched[0]
     if (first) { const s = selFromId(d, first); if (s) setSel(s) }
@@ -402,7 +621,7 @@ export default function Editor({ id, focusComment }: { id: string; focusComment:
     setTab('ai'); setAiPrefill(s.quote)
   }
 
-  if (!info || !draft) return <><TopBar eyebrow="Layout Designer" title="Carico…" /><div className="progress"><i /></div></>
+  if (!info || !draft) return <Shell nav={null} eyebrow="Layout Designer" title="Carico…" flush><div className="progress"><i /></div></Shell>
 
   const status = viewing ? null : dirty
     ? <span className="oe-badge oe-badge--warning">Modifiche non salvate</span>
@@ -411,8 +630,16 @@ export default function Editor({ id, focusComment }: { id: string; focusComment:
 
   return (
     <>
-      <TopBar eyebrow={<a href="#/">Documenti</a>} title={draft.meta.title || info.title}>
+      <Shell nav={null} flush eyebrow={<a href="#/">Documenti</a>} title={draft.meta.title || info.title}
+        side={<>
+          {canEdit && <div style={{ padding: 'var(--oe-space-xs) var(--oe-space-m)' }}>
+            <button className="oe-btn oe-btn--secondary oe-btn--sm" style={{ width: '100%', justifyContent: 'center' }} onClick={() => { setPhotoResult(null); setPhotoBox(true) }}><Icon name="image" />Foto</button>
+          </div>}
+          <Outline doc={shownDoc!} sel={sel} setSel={s => { setSel(s); if (tab === 'versioni') setTab('modifica') }} counts={counts} canEdit={canEdit} update={update} />
+        </>}
+        actions={<>
         <span className="app-status">{status}{printing && <span>Preparo il PDF…</span>}</span>
+        {!draft.canvas && <span className="app-status">Preparo le pagine…</span>}
         {canEdit && <>
           <button className="iconbtn" onClick={undo} disabled={!hist.current.past.length} aria-label="Annulla (⌘Z)" title="Annulla (⌘Z)"><Icon name="undo" /></button>
           <button className="iconbtn" onClick={redo} disabled={!hist.current.future.length} aria-label="Ripeti (⇧⌘Z)" title="Ripeti (⇧⌘Z)"><Icon name="redo" /></button>
@@ -453,7 +680,7 @@ export default function Editor({ id, focusComment }: { id: string; focusComment:
             )}
           </div>
         )}
-      </TopBar>
+        </>}>
       {viewing && (
         <div className="banner">
           <b>Stai guardando la versione {viewing.n}</b> (sola lettura).
@@ -461,16 +688,23 @@ export default function Editor({ id, focusComment }: { id: string; focusComment:
           <button className="oe-btn oe-btn--inverse oe-btn--sm" onClick={() => { if (confirm(`Ripristinare la versione ${viewing.n}?`)) restore(viewing.n) }}>Ripristina questa versione</button>
         </div>
       )}
+      {draft.canvas && !viewing ? <>
+        <CanvasEditor doc={draft} update={update} docId={id} canEdit={canEdit} toast={toast} onLeave={leaveCanvas} onRelayout={draft.meta.kind !== 'brochure' ? relayout : undefined} relaying={relaying} />
+        {/* impaginazione nascosta: serve per rifare una pagina senza uscire dalle tavole */}
+        <div className="cv-offscreen" aria-hidden="true">
+          <LivePreview ref={preview} selId={null} onPick={() => {}} pins={[]} marks={[]} onPin={() => {}} onTextSel={() => {}}
+            busy={false} info="" stale={false} warnings={[]} onFit={() => {}} fitting={false} onGoSection={() => {}} onRefresh={() => {}} brochure={false} />
+        </div>
+      </> :
       <div className="ed">
-        <aside className="ed__outline">
-          {canEdit && <div style={{ padding: '0 var(--oe-space-m) var(--oe-space-xs)' }}>
-            <button className="oe-btn oe-btn--secondary oe-btn--sm" style={{ width: '100%', justifyContent: 'center' }} onClick={() => { setPhotoResult(null); setPhotoBox(true) }}><Icon name="image" />Aggiungi foto</button>
-          </div>}
-          <Outline doc={shownDoc!} sel={sel} setSel={s => { setSel(s); if (tab === 'versioni') setTab('modifica') }} counts={counts} canEdit={canEdit} update={update} />
-        </aside>
         <section className="ed__preview ed__preview--live" aria-label="Anteprima delle pagine">
           <LivePreview ref={preview} selId={selId} onPick={pick} pins={viewing ? [] : blockPins} marks={viewing ? [] : marks} onPin={t => { setActiveThread(t); setTab('commenti') }}
             onTextSel={s => { setTextSel(s); if (s) setQuoteBox(null) }} brochure={draft.meta.kind === 'brochure'}
+            onPagePrompt={canEdit ? onPagePrompt : undefined}
+            onMoveBlock={canEdit && draft.meta.kind !== 'brochure' ? onMoveBlock : undefined}
+            onDropFiles={canEdit && draft.meta.kind !== 'brochure' ? onDropFiles : undefined}
+            onPlaceBlock={canEdit ? onPlaceBlock : undefined} onPlaceDecor={canEdit ? onPlaceDecor : undefined} onResizeBlock={canEdit ? onResizeBlock : undefined}
+            onInlineEdit={canEdit ? onInlineEdit : undefined} onDeleteBlock={canEdit ? onDeleteBlock : undefined}
             busy={busy} info={pvInfo} stale={!viewing && draftJson !== renderedJson} warnings={viewing ? [] : warnings}
             onFit={draft.meta.kind === 'brochure' ? () => fixLong() : () => autoFit()} fitting={fitting} onRecompose={canEdit ? recompose : undefined} onGoSection={sid => setSel({ kind: 'section', id: sid })} onRefresh={() => draft && render(draft)}
             overlay={<>
@@ -506,7 +740,8 @@ export default function Editor({ id, focusComment }: { id: string; focusComment:
               onDownload={async n => { await view(n); setPrintHelp('digital') }} canEdit dirty={dirty} refreshKey={verKey} />}
           </div>
         </aside>
-      </div>
+      </div>}
+      </Shell>
       {photoBox && (
         <Modal title={photoResult ? 'Dove ho messo le foto' : 'Aggiungi foto'} onClose={() => setPhotoBox(false)}
           foot={photoResult

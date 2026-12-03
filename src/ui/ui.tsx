@@ -1,3 +1,4 @@
+import type React from 'react'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 
 /* ----------------------------------------------------------- icone d'interfaccia (tratto singolo, griglia 24) */
@@ -6,6 +7,17 @@ const P: Record<string, ReactNode> = {
   back: <path d="M19 12H5M11 6l-6 6 6 6" />,
   bell: <path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2ZM10 20h4" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  listUl: <path d="M9 6h11M9 12h11M9 18h11M4 5h2v2H4zM4 11h2v2H4zM4 17h2v2H4z" />,
+  listOl: <path d="M10 6h10M10 12h10M10 18h10M4 4h1v5M3.5 9h3M3.5 14.5a1.5 1.5 0 1 1 2.6 1L3.5 19h3" />,
+  alignL: <path d="M4 3v18M8 7h12M8 15h7" />,
+  alignC: <path d="M12 3v18M6 7h12M8 15h8" />,
+  alignR: <path d="M20 3v18M4 7h12M9 15h7" />,
+  alignT: <path d="M3 4h18M7 8v12M15 8v7" />,
+  alignM: <path d="M3 12h18M7 5v14M15 8v8" />,
+  alignB: <path d="M3 20h18M7 4v12M15 9v7" />,
+  crop: <path d="M7 3v14h14M3 7h14v14" />,
+  front: <path d="M5 4h14M12 20V9M7 14l5-5 5 5" />,
+  bottom: <path d="M5 20h14M12 4v11M7 10l5 5 5-5" />,
   up: <path d="M12 19V5M6 11l6-6 6 6" />,
   down: <path d="M12 5v14M6 13l6 6 6-6" />,
   trash: <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" />,
@@ -59,19 +71,33 @@ export function Modal({ title, onClose, children, foot, wide }: { title: string;
 /* ----------------------------------------------------------- menu a tendina */
 export function Menu({ button, children, panelClass = '' }: { button: (open: boolean, toggle: () => void) => ReactNode; children: (close: () => void) => ReactNode; panelClass?: string }) {
   const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<React.CSSProperties>({})
   const ref = useRef<HTMLDivElement>(null)
+  const up = panelClass.includes('menu__panel--up')
+  // il pannello si apre «sopra» la pagina (position: fixed), così non lo taglia nessun contenitore con lo scorrimento
+  const place = () => {
+    const r = ref.current?.getBoundingClientRect()
+    if (!r) return
+    setPos(up
+      ? { position: 'fixed', left: r.left, bottom: window.innerHeight - r.top + 4, top: 'auto', right: 'auto' }
+      : { position: 'fixed', top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right), left: 'auto' })
+  }
   useEffect(() => {
     if (!open) return
+    place()
     const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    const close = (e: Event) => { if (!(e.target instanceof Node && ref.current?.contains(e.target))) setOpen(false) }
     document.addEventListener('mousedown', h)
     window.addEventListener('keydown', k)
-    return () => { document.removeEventListener('mousedown', h); window.removeEventListener('keydown', k) }
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => { document.removeEventListener('mousedown', h); window.removeEventListener('keydown', k); window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close) }
   }, [open])
   return (
     <div className="menu" ref={ref}>
       {button(open, () => setOpen(o => !o))}
-      {open && <div className={`menu__panel ${panelClass}`} role="menu">{children(() => setOpen(false))}</div>}
+      {open && <div className={`menu__panel ${panelClass}`} style={pos} role="menu">{children(() => setOpen(false))}</div>}
     </div>
   )
 }

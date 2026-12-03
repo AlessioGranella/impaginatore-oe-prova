@@ -14,7 +14,7 @@
 
 /* ------------------------------------------------------------- pagine */
 @page {
-  size: @PW@mm @PH@mm; margin: @MT@mm @MR@mm @MB@mm @ML@mm; @BLEED@
+  size: @PW@mm @PH@mm; margin: @MT@mm @MR@mm @MB@mm @ML@mm; @BLEED@ @MARKS@
   @top-left { content: string(chap); font: 500 7pt/1 "Atkinson Mono"; letter-spacing: .04em; text-transform: uppercase; color: var(--b700); vertical-align: bottom; padding-bottom: 6mm; }
   @bottom-left { content: element(pfl, first-except); width: 8mm; }
   @bottom-right { content: element(pfr, first-except); }
@@ -66,8 +66,8 @@ em, i { font-style: normal; } /* DS: mai il corsivo nei report */
 .tc a { color: inherit; text-decoration: none; }
 .tn { font: 500 7.5pt "Atkinson Mono"; margin-right: 3mm; }
 .ts { font-size: 9pt; line-height: 13pt; padding-left: 8.5mm; }
-.ts a { color: var(--g800); text-decoration: none; display: flex; }
-.ts a::after { content: target-counter(attr(href), page); margin-left: auto; padding-left: 3mm; font: 500 7.5pt/13pt "Atkinson Mono"; color: var(--b700); }
+.ts a { color: var(--g800); text-decoration: none; display: grid; grid-template-columns: 1fr 10mm; column-gap: 4mm; align-items: baseline; }
+.ts a::after { content: target-counter(attr(href), page); text-align: right; font: 500 7.5pt/13pt "Atkinson Mono"; color: var(--b700); }
 
 /* ------------------------------------------------------------- sezioni */
 .sec { margin-top: 12mm; }
@@ -189,6 +189,11 @@ tr.grp td { background: var(--b050); font-weight: 500; color: var(--b700); }
 .tight.t3 p.lead { font-size: 12pt; line-height: 16.5pt; }
 .tight.t3 .sechead { margin-bottom: 4mm; }
 
+/* sezioni compatte: anche le righe delle tabelle (indice GRI, allegati) si stringono un poco */
+.tight td, .tight th { padding-top: 1.1mm; padding-bottom: 1.1mm; }
+.tight.t2 td, .tight.t2 th, .tight.t3 td, .tight.t3 th { padding-top: .9mm; padding-bottom: .9mm; }
+.tight.t3 table { line-height: 9.5pt; }
+
 /* ------------------------------------------------------------- modalità scelte dal regista */
 /* dato in apertura: un numero del testo in grande, con la sua frase */
 .dato { display: flex; align-items: flex-end; gap: 7mm; border-top: 1pt solid var(--b700); padding-top: 4mm; margin: 0 0 7mm; break-inside: avoid; }
@@ -225,3 +230,24 @@ table.dense { font-size: 6.5pt; line-height: 8.5pt; }
 table.dense th { font-size: 5.6pt; line-height: 7.5pt; letter-spacing: 0; }
 table.dense td, table.dense th { padding: 1.2mm .8mm; }
 .tbox { max-width: 100%; }
+
+/* ------------------------------------------------------------- box lilla di evidenza (modulo del report 2025) */
+/* il paragrafo resta nella sua colonna; la campitura esce di 2,5 mm per lato, dentro lo spazio tra le colonne */
+p.evid { background: var(--b050); padding: 1.6mm 2.5mm 1.8mm; margin: 0 -2.5mm 3.4mm; break-inside: avoid; }
+.cols p.evid { -webkit-column-break-inside: avoid; }
+
+/* ------------------------------------------------------------- tabella dei temi materiali (T11) */
+table.temi { margin-top: 2mm; }
+table.temi td { padding: 1.8mm 2.4mm 1.8mm 0; line-height: 10.5pt; }
+table.temi th { padding: 1.4mm 2.4mm 1.4mm 0; }
+/* il tema materiale non si spezza: titolo, descrizione e tabella sulla stessa pagina */
+.tema { break-inside: avoid; margin: 4mm 0 5mm; }
+.tema h4 { font: 500 11pt/14pt "Atkinson Mono"; color: var(--b700); margin-top: 0; }
+.tema .tbox { margin-top: 2.5mm; }
+/* ritocchi a mano sulla griglia: spazio sopra a righe intere, componente in una sola colonna */
+.gsp, .gspan { break-after: avoid; }
+[data-one="1"] { margin-left: 0; margin-right: 0; }
+/* posizione libera: l'elemento sta sopra la pagina, legato al blocco che segue; il testo non si sposta */
+.free-anchor { position: relative; height: 0; margin: 0; z-index: 6; }
+.free-el { position: absolute; }
+.free-el > * { margin-top: 0 !important; }

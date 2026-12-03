@@ -8,6 +8,7 @@ import TableEditor from './TableEditor'
 import { TEXT_TYPES, blockLabel, clone, locate, move, newBlock, newChapter, newSection, type Sel } from './store'
 import { nid } from '../api'
 import { compose, lookOf, setLook } from '../local/regista'
+import { MOVABLE } from '../local/engine'
 import type { Look } from '../types'
 
 interface P {
@@ -117,38 +118,11 @@ function SectionPanel({ doc, update, canEdit, docId, setSel, ci, si }: P & { ci:
         setKicker={v => update(d => { d.chapters[ci]!.sections[si]!.kicker = v }, `kick-${s.id}`)} setL={setL} /> :
       <div className="insp__group">
         <h3>Impaginazione</h3>
-        <LookPicker look={lookOf(s)} auto={L.auto !== false} canEdit={canEdit}
-          onPick={v => update(d => setLook(d.chapters[ci]!.sections[si]!, v, d.meta.format, true))}
-          onAuto={() => update(d => { d.chapters[ci]!.sections[si]!.layout.auto = true; compose(d) })} />
-        {lookOf(s) === 'dato' && (
-          <>
-            <label className="oe-field"><span className="oe-label">Numero in evidenza</span>
-              <input className="oe-input" disabled={!canEdit} value={L.hero?.n ?? ''} onChange={e => setL(l => { l.hero = { n: e.target.value, l: l.hero?.l ?? '' } })} /></label>
-            <label className="oe-field"><span className="oe-label">Frase accanto al numero</span>
-              <textarea className="oe-textarea" disabled={!canEdit} value={L.hero?.l ?? ''} onChange={e => setL(l => { l.hero = { n: l.hero?.n ?? '', l: e.target.value } })} />
-              <span className="hint">Presi dal testo della sezione. Il numero resta anche nel testo: qui è solo messo in evidenza.</span></label>
-          </>
-        )}
-        {L.mode === 'highlights' ? null : (
-          <>
-            <label className="oe-check"><input type="checkbox" disabled={!canEdit} checked={!!L.newpage} onChange={e => setL(l => { l.newpage = e.target.checked })} /> Inizia su una pagina nuova</label>
-            <ImageField label="Foto in fondo alla pagina (facoltativa)" optional docId={docId} canEdit={canEdit} use="banda" aspect={(D.PW + 6) / D.BAND}
-              value={L.band} onChange={v => setL(l => { l.band = v })} />
-            {L.cols === 1 && (
-              <div className="oe-field"><span className="oe-label">Illustrazione pixel nel margine (facoltativa)</span>
-                <div className="insp__actions">
-                  {L.ornament && <img src={assetUrl(L.ornament, true)} alt="" style={{ width: 56, height: 56, objectFit: 'contain', border: '1px solid var(--oe-gray-200)' }} />}
-                  {canEdit && <button className="oe-btn oe-btn--secondary oe-btn--sm" onClick={() => setOrn(true)}>{L.ornament ? 'Cambia' : 'Scegli illustrazione'}</button>}
-                  {canEdit && L.ornament && <button className="oe-btn oe-btn--ghost oe-btn--sm" onClick={() => setL(l => { l.ornament = null })}>Togli</button>}
-                </div>
-                <span className="hint">Con parsimonia: una ogni tanto, come ornamento. Nella versione di prova l'archivio delle illustrazioni OE non c'è ancora.</span></div>
-            )}
-            <div className="oe-field"><span className="oe-label">Compattezza</span>
-              <Segment label="Compattezza" value={L.tight || 0} onChange={v => canEdit && setL(l => { l.tight = v })}
-                options={[{ v: 0, l: 'Normale' }, { v: 1, l: 'Leggera' }, { v: 2, l: 'Media' }, { v: 3, l: 'Massima' }]} />
-              <span className="hint">Riduce spazi e interlinea per non lasciare poche righe da sole su una pagina.</span></div>
-          </>
-        )}
+        <p className="hint">{TPL_NOTE[lookOf(s)] ?? TPL_NOTE.colonne} I template li sceglie il tool, in base al contenuto e al ritmo del documento: se cambi il testo, reimpagina da solo.</p>
+        {L.evid && L.evid.length > 0 && <p className="hint">In questa sezione il tool ha messo un passaggio nel box lilla di evidenza.</p>}
+        <ImageField label="Foto in fondo alla sezione (facoltativa)" optional docId={docId} canEdit={canEdit} use="banda" aspect={(D.PW + 6) / D.BAND}
+          value={L.band} onChange={v => setL(l => { l.band = v; l.bandSlot = !!v; l.auto = false })} />
+        <span className="hint">Foto al vivo in fondo all'ultima pagina della sezione (template T10). Aggiunta o tolta da te, il tool non la sposta più. Per una foto dentro il testo trascinala dal computer sulla pagina, oppure «Aggiungi sotto → Immagine» su un paragrafo.</span>
       </div>}
       {canEdit && (
         <div className="insp__group">
@@ -170,7 +144,14 @@ function SectionPanel({ doc, update, canEdit, docId, setSel, ci, si }: P & { ci:
   )
 }
 
-/* ---------------------------------------------------------------- bilancio: modalità della sezione */
+/* ---------------------------------------------------------------- bilancio: template scelto dal tool (solo lettura) */
+const TPL_NOTE: Partial<Record<Look, string>> = {
+  colonne: 'Template T06: titolo, lead e testo a 2 colonne (T08/T09 quando la sezione continua).',
+  largo: 'Template T07: titolo, lead e testo a colonna unica, per elenchi, icone e tabelle larghe.',
+  margine: 'Template T04: lettera, con la citazione nella colonna stretta e la firma in fondo.',
+  numeri: 'Template T05: highlights, numeri chiave su fondo bluette.',
+}
+/* ---------------------------------------------------------------- bilancio: modalità della sezione (non più usato nell'interfaccia) */
 const LOOKS: { v: Look; l: string; help: string }[] = [
   { v: 'colonne', l: 'Testo a colonne', help: 'Per i testi lunghi. Tabelle e box restano a tutta larghezza.' },
   { v: 'margine', l: 'Colonna con margine', help: 'Una colonna con il margine a sinistra, per citazioni brevi e illustrazioni: più aria, adatta ai testi brevi.' },
@@ -285,6 +266,8 @@ function BlockPanel({ doc, update, canEdit, docId, setSel, onComment, ci, si, bi
         <span className="insp__crumb">{String(ci + 1).padStart(2, '0')} {ch.title} › {s.title || 'sezione'}</span>
         <h2>{blockLabel(b)}</h2>
       </div>
+      {doc.meta.kind !== 'brochure' && MOVABLE(b) && <GridPos b={b} cols={s.layout.cols} canEdit={canEdit}
+        set={fn => setB(x => { fn(x) }, `pos-${b.id}`)} />}
       {isText && (
         <>
           <div className="oe-field"><span className="oe-label">Tipo</span>
@@ -332,5 +315,49 @@ function BlockPanel({ doc, update, canEdit, docId, setSel, onComment, ci, si, bi
         <button className="oe-btn oe-btn--ghost oe-btn--sm" style={{ alignSelf: 'flex-start', padding: 0 }} onClick={() => setSel({ kind: 'section', id: s.id })}>Impaginazione della sezione «{s.title || 'senza titolo'}» <Icon name="arrow" /></button>
       </div>
     </>
+  )
+}
+
+/* ---------------------------------------------------------------- ritocchi a mano sulla griglia */
+function GridPos({ b, cols, canEdit, set }: { b: Block; cols: 1 | 2 | 'w'; canEdit: boolean; set: (fn: (x: Block) => void) => void }) {
+  const P = b.pos ?? {}
+  const space = P.space ?? 0
+  const isMod = b.type === 'image' || b.type === 'quote' || b.type === 'table'
+  const span = P.span ?? (isMod ? 2 : 1)
+  const F = P.free
+  if (F) return (
+    <div className="insp__group">
+      <h3>Posizione libera sulla pagina</h3>
+      <p className="hint">Sta sopra la pagina, agganciato alla griglia: il testo sotto non si sposta. Trascinalo da «Sposta» per cambiare posto; la maniglia lime in basso a destra cambia la larghezza.</p>
+      <div className="form-row">
+        <label className="oe-field"><span className="oe-label">Spostamento orizzontale (mm)</span>
+          <input className="oe-input" type="number" step="1" disabled={!canEdit} value={F.dx} onChange={e => set(x => { x.pos = { ...x.pos, free: { ...F, dx: Number(e.target.value) || 0 } } })} /></label>
+        <label className="oe-field"><span className="oe-label">Spostamento verticale (mm)</span>
+          <input className="oe-input" type="number" step="1" disabled={!canEdit} value={F.dy} onChange={e => set(x => { x.pos = { ...x.pos, free: { ...F, dy: Number(e.target.value) || 0 } } })} /></label>
+      </div>
+      <label className="oe-field"><span className="oe-label">Larghezza (mm)</span>
+        <input className="oe-input" type="number" step="1" min={20} disabled={!canEdit} value={F.w} onChange={e => set(x => { x.pos = { ...x.pos, free: { ...F, w: Math.max(20, Number(e.target.value) || 20) } } })} /></label>
+      <span className="hint">Le misure partono dall'angolo del blocco a cui è legato: se quel blocco cambia pagina, l'elemento lo segue.</span>
+      <div><button className="oe-btn oe-btn--secondary oe-btn--sm" disabled={!canEdit} onClick={() => set(x => { if (x.pos) { const { free: _f, ...rest } = x.pos; x.pos = rest } })}>Rimetti nel testo</button></div>
+    </div>
+  )
+  return (
+    <div className="insp__group">
+      <h3>Posizione sulla griglia</h3>
+      <p className="hint">Trascinalo da «Sposta» in un punto qualsiasi della pagina: si aggancia alla griglia e resta lì. Con ⌥ (Alt) premuto si inserisce invece tra due blocchi del testo. Doppio clic su un testo per scriverci sopra, Canc per eliminarlo.</p>
+      {cols === 2 && (
+        <div className="oe-field"><span className="oe-label">Larghezza</span>
+          <Segment label="Larghezza" value={span} onChange={v => canEdit && set(x => { x.pos = { ...x.pos, span: v as 1 | 2 } })}
+            options={[{ v: 2, l: 'Tutta la gabbia' }, { v: 1, l: '1 colonna' }]} /></div>
+      )}
+      <div className="oe-field"><span className="oe-label">Spazio sopra</span>
+        <div className="insp__actions" style={{ alignItems: 'center' }}>
+          <button className="oe-btn oe-btn--secondary oe-btn--sm" disabled={!canEdit || space <= 0} onClick={() => set(x => { x.pos = { ...x.pos, space: Math.max(0, space - 1) } })} aria-label="Una riga in meno">−</button>
+          <span className="grid-val">{space === 1 ? '1 riga' : `${space} righe`}</span>
+          <button className="oe-btn oe-btn--secondary oe-btn--sm" disabled={!canEdit || space >= 20} onClick={() => set(x => { x.pos = { ...x.pos, space: space + 1 } })} aria-label="Una riga in più">+</button>
+        </div>
+        <span className="hint">A passi di una riga di testo (14 pt), così resta allineato al resto della pagina.</span></div>
+      {b.pos && (P.space || P.span) ? <div><button className="oe-btn oe-btn--ghost oe-btn--sm" style={{ padding: 0 }} disabled={!canEdit} onClick={() => set(x => { delete x.pos })}>Rimetti come lo propone il tool</button></div> : null}
+    </div>
   )
 }

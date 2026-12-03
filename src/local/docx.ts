@@ -261,8 +261,29 @@ export async function importDocx(file: Blob, saveImage: (b: Blob, name: string) 
   }
 
   for (const c of doc.chapters) c.sections = c.sections.filter(x => x.title || x.blocks.length)
+  markSignatures(doc)
   compose(doc)
   if (defaults?.cover) doc.cover.image = { asset: defaults.cover, cx: 0.5, cy: 0.5, zoom: 1 }
   if (defaults?.chapters?.length) doc.chapters.forEach((c, i) => { c.image = { asset: defaults.chapters![i % defaults.chapters!.length]!, cx: 0.5, cy: 0.5, zoom: 1 } })
   return { doc, report }
+}
+
+/** Firma in fondo a una sezione (es. lettera agli stakeholder): una riga con il ruolo seguita dal nome,
+    scritte come paragrafi normali. Diventano blocchi «firma» e la sezione usa il template della lettera (T04). */
+const ROLE = /^(l['’]\s*)?(amministrat|president|direttor|ceo|chief|responsabil|fondator|il consiglio|la direzione|segretari)/i
+const NAME = /^[A-ZÀ-Ý][a-zà-ÿ'’]+(\s+(de|di|da|del|della|van|von)?\s*[A-ZÀ-Ý][a-zà-ÿ'’]+){1,3}$/
+function markSignatures(doc: Doc) {
+  for (const ch of doc.chapters) for (const s of ch.sections) {
+    const bl = s.blocks
+    // in fondo possono esserci la citazione in evidenza o un'immagine: la firma sta subito prima
+    let n = bl.length
+    while (n > 0 && ['quote', 'image', 'note'].includes(bl[n - 1]!.type)) n--
+    if (n < 4) continue
+    for (const k of [2, 1]) {
+      const tail = bl.slice(n - 1 - k, n)
+      const txt = tail.map(b => ('html' in b ? b.html.replace(/<[^>]+>/g, '').trim() : ''))
+      if (!tail.every(b => b.type === 'p') || txt.some(t => !t || t.length > 70)) continue
+      if (ROLE.test(txt[0]!) && NAME.test(txt[txt.length - 1]!)) { for (const b of tail) (b as { type: string }).type = 'sign'; break }
+    }
+  }
 }

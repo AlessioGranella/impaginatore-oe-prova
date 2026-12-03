@@ -76,22 +76,29 @@ function features(s: Section, fmt: string): Feat {
   }
 }
 
-const BREATH: Look[] = ['numeri', 'dato', 'citazione', 'card']
 
-function candidates(f: Feat): { look: Look; fit: number }[] {
+/* Il bilancio usa SOLO i template di pagina del Report di Sostenibilità OE 2025 (T01–T15, vedi
+   progetti/Bilancio di Sostenibilità/03. Template di pagina). Le modalità del regista ne sono la traduzione:
+   colonne → T06 (titolo + lead + 2 colonne), poi T08/T09 quando il testo continua
+   largo   → T07 (colonna unica: elenchi, icone, tabelle larghe)
+   margine → T04 (lettera agli stakeholder: citazione nella colonna stretta, firma)
+   numeri  → T05 (highlights su fondo bluette)
+   Card, citazione grande e dato in apertura non fanno parte del catalogo: il regista non le sceglie più. */
+const isLetter = (s: Section) => s.blocks.some(b => b.type === 'sign')
+const isHighlights = (s: Section) => /highlight|in sintesi|numeri chiave|in cifre/i.test(s.title)
+
+function candidates(f: Feat, s: Section, hlUsed: boolean): { look: Look; fit: number }[] {
+  if (isLetter(s)) return [{ look: 'margine', fit: 1 }]
+  if (f.kpi && f.chars < 700 && !f.imgs && (isHighlights(s) || !hlUsed)) return [{ look: 'numeri', fit: isHighlights(s) ? 1 : 0.7 }, { look: 'colonne', fit: 0.4 }]
+  const nli = s.blocks.filter(b => b.type === 'li').length
+  const icons = s.blocks.some(b => b.type === 'table' && b.view === 'elenco')
   if (f.wide && f.nP <= 3) return [{ look: 'largo', fit: 1 }]
-  const out: { look: Look; fit: number }[] = []
-  if (f.kpi && f.chars < 700 && !f.imgs) out.push({ look: 'numeri', fit: 0.95 })
-  if (f.card) out.push({ look: 'card', fit: 0.75 })
-  if (f.quote) out.push({ look: 'citazione', fit: 0.56 })
-  if (f.hero && !f.kpi && f.nP >= 3 && f.tables <= 2) out.push({ look: 'dato', fit: 0.55 + (f.chars > 1200 ? 0.1 : 0) })
-  if (f.chars < 2600 && !f.wide) out.push({ look: 'margine', fit: 0.5 })
-  out.push({ look: 'colonne', fit: f.chars >= 1800 ? 0.62 : 0.38 })
-  if (f.wide) out.push({ look: 'largo', fit: 0.55 })
+  const out: { look: Look; fit: number }[] = [{ look: 'colonne', fit: 0.6 }]
+  if (f.wide || icons || nli >= 5) out.push({ look: 'largo', fit: icons || nli >= 7 ? 0.7 : 0.55 })
   return out
 }
 
-/** Modalità di una sezione impostata prima del regista (documenti vecchi o scelte a mano). */
+/** Modalità di una sezione impostata prima del regista (documenti vecchi). */
 export function lookOf(s: Section): Look {
   const L = s.layout
   if (L.look) return L.look
@@ -99,53 +106,94 @@ export function lookOf(s: Section): Look {
   return L.cols === 1 ? 'margine' : L.cols === 'w' ? 'largo' : 'colonne'
 }
 
-/** Applica una modalità alla sezione: colonne, pagina viola, numero in evidenza. */
+/** Applica una modalità alla sezione: colonne, pagina viola. */
 export function setLook(s: Section, look: Look, fmt: string, manual = false) {
-  const f = features(s, fmt)
   const L = s.layout
   L.look = look
   L.mode = look === 'numeri' ? 'highlights' : 'normal'
-  L.cols = look === 'margine' || look === 'citazione' ? 1 : look === 'largo' ? 'w' : look === 'dato' ? (f.chars > 2200 ? 2 : 1) : 2
-  if (look === 'dato') L.hero = L.hero?.n ? L.hero : f.hero ?? { n: '', l: '' }
+  L.cols = look === 'margine' ? 1 : look === 'largo' ? 'w' : 2
+  L.hero = null
   if (look === 'numeri') for (const b of s.blocks) if (b.type === 'table' && kpiLike(b)) { b.view = 'kpi'; break }
   if (manual) L.auto = false
+  void fmt
+}
+
+const isTemiT = (b: TableBlock) => { const h = (b.rows[0] ?? []).map(c => plain(c).toLowerCase()); return h.length === 3 && /impatt/.test(h[0] ?? '') && /rischi/.test(h[1] ?? '') }
+/* ---- box lilla di evidenza: il tool sceglie il passaggio chiave di una sezione lunga ---------------- */
+const KEY = /obiettiv|impegn|strategi|certificaz|prima volta|per la prima|percorso|standard|ESRS|GRI|rafforz|consolid|integrat|riconosc/i
+/** I paragrafi più adatti al box lilla, dal migliore: passaggi di 180-900 caratteri con un dato o una parola chiave,
+    mai il lead. Con `n` > 1 restituisce passaggi lontani tra loro (almeno 3 paragrafi di distanza). */
+export function pickEvid(s: Section, n = 1): string[] {
+  const ps = s.blocks.map((b, i) => ({ b, i })).filter(x => x.b.type === 'p')
+  if (ps.length < 3) return []
+  const scored: { id: string; i: number; sc: number }[] = []
+  ps.forEach(({ b, i }, k) => {
+    if (k === 0) return // il primo paragrafo è il lead
+    const L = len(b)
+    if (L < 180 || L > 900) return
+    const t = plain((b as TextBlock).html)
+    let sc = 0
+    if (RE_NUM.test(t)) sc += 1
+    if (KEY.test(t)) sc += 0.6
+    sc -= Math.abs(i / s.blocks.length - 0.5) * 0.8 // meglio a metà sezione
+    sc -= Math.abs(L - 420) / 1200
+    scored.push({ id: b.id, i, sc })
+  })
+  scored.sort((x, y) => y.sc - x.sc)
+  const out: { id: string; i: number }[] = []
+  for (const c of scored) { if (out.length >= n) break; if (out.every(o => Math.abs(o.i - c.i) >= 3)) out.push(c) }
+  return out.map(o => o.id)
 }
 
 function composeBilancio(doc: Doc, seed: number) {
   const r = rng(seed)
+  let hlUsed = false
   for (const ch of doc.chapters) {
     const hist: Look[] = []
-    let dense = 0
-    ch.sections.forEach((s, si) => {
+    const special = /\bGRI\b|indice dei contenuti|allegat|appendic/i.test(ch.title)
+    ch.sections.forEach(s => {
       const f = features(s, doc.meta.format)
       let look: Look
       if (s.layout.auto === false) look = lookOf(s)
       else {
         let best: { look: Look; sc: number } | null = null
-        for (const c of candidates(f)) {
+        for (const c of candidates(f, s, hlUsed)) {
           let sc = c.fit
-          if (hist[hist.length - 1] === c.look) sc -= hist[hist.length - 2] === c.look ? 1 : 0.35
-          if (BREATH.includes(c.look)) sc += dense >= 1.8 ? 0.45 : dense >= 0.9 ? 0.2 : c.look === 'dato' ? 0 : -0.1
-          if (c.look === 'numeri' && hist[hist.length - 1] === 'numeri') sc -= 1
-          if (c.look === 'numeri' && si === 0) sc -= 0.15
-          if (seed) sc += (r() - 0.5) * 0.5
+          if (hist[hist.length - 1] === c.look && c.look !== 'colonne') sc -= 0.3
+          if (seed) sc += (r() - 0.5) * 0.3
           if (!best || sc > best.sc) best = { look: c.look, sc }
         }
-        look = best!.look
+        look = special ? (f.wide ? 'largo' : 'colonne') : best!.look
         setLook(s, look, doc.meta.format)
         s.layout.auto = true
       }
+      if (look === 'numeri') hlUsed = true
       hist.push(look)
-      dense = look === 'numeri' ? 0 : BREATH.includes(look) ? f.pages * 0.5 : dense + f.pages
     })
   }
-  // foto in fondo alle sezioni: posti buoni distanziati (almeno ~3 pagine tra una e l'altra, mai subito dopo l'apertura)
+  // box lilla di evidenza (modulo del Report 2025): spezza i blocchi di testo lunghi e dà colore.
+  // Uno per ogni sezione con almeno ~3/4 di pagina di testo continuo, due se il testo supera ~2 pagine.
+  // Niente box nella lettera, negli highlights, nei temi materiali, nell'indice GRI e negli allegati.
   for (const ch of doc.chapters) {
+    const special = /\bGRI\b|indice dei contenuti|allegat|appendic/i.test(ch.title)
+    for (const s of ch.sections) {
+      const L = s.layout
+      if (L.auto === false && L.evid) continue
+      L.evid = []
+      if (special || L.mode === 'highlights' || lookOf(s) === 'margine' || s.blocks.some(b => b.type === 'table' && isTemiT(b))) continue
+      const textPages = s.blocks.filter(b => b.type === 'p' || b.type === 'li').reduce((n, b) => n + len(b), 0) / 5000
+      if (textPages < 0.75) continue
+      L.evid = pickEvid(s, textPages >= 2.2 ? 2 : 1)
+    }
+  }
+  // foto in fondo alle sezioni (T10): posti buoni distanziati (almeno ~3 pagine tra una e l'altra, mai subito dopo l'apertura)
+  for (const ch of doc.chapters) {
+    const special = /\bGRI\b|indice dei contenuti|allegat|appendic/i.test(ch.title)
     let since = 1
     ch.sections.forEach((s, si) => {
       const f = features(s, doc.meta.format)
       const look = lookOf(s)
-      const ok = si > 0 && ['colonne', 'margine', 'dato'].includes(look) && f.pages >= 0.6 && since >= 2.5
+      const ok = !special && si > 0 && look === 'colonne' && f.pages >= 0.6 && since >= 2.5
       s.layout.bandSlot = ok
       since = ok ? 0 : since + f.pages
     })

@@ -2,16 +2,18 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { buildHtml, FORMATS, imageNeeds } from '../local/engine'
 import { prepareImages } from '../local/images'
 import type { Doc } from '../types'
-import type { Mark, Pin, TextSel, ViewerApi, Warn } from '../viewer/main'
+import type { CapPage, FreeFix, Mark, PageInfo, PagePrompt, Pin, TextSel, ViewerApi, Warn } from '../viewer/main'
 import { Icon, Segment } from '../ui/ui'
 
-export type { Mark, Pin, TextSel, Warn }
-export interface RenderOut { pages: number; warnings: Warn[]; ms: number }
+export type { Mark, PageInfo, PagePrompt, Pin, TextSel, Warn }
+export interface RenderOut { pages: number; warnings: Warn[]; ms: number; info: PageInfo[]; fix: FreeFix[] }
 export interface LivePreviewHandle {
   render(doc: Doc): Promise<RenderOut>
   print(doc: Doc, mode: 'digital' | 'print'): Promise<void>
   /** scrive subito il testo nuovo nella pagina visibile (la reimpaginazione arriva dopo, senza salti) */
   patch(bid: string, html: string): boolean
+  /** modalità tavola: impagina il documento e lo restituisce come tavole con elementi separati */
+  capture(doc: Doc): Promise<CapPage[]>
 }
 
 const BASE = import.meta.env.BASE_URL
@@ -26,6 +28,16 @@ const LivePreview = forwardRef<LivePreviewHandle, {
   onTextSel: (s: (TextSel & { top: number; left: number }) | null) => void
   busy: boolean; info: string; stale: boolean; warnings: Warn[]; onFit: () => void; fitting: boolean; onGoSection: (id: string) => void; onRefresh: () => void
   brochure: boolean; overlay?: React.ReactNode; onRecompose?: () => void
+  /** se c'è, ogni pagina ha il pulsante «Modifica con un prompt» */
+  onPagePrompt?: (p: PagePrompt) => void
+  /** se c'è, i componenti si spostano trascinandoli (ritocchi sulla griglia) */
+  onMoveBlock?: (bid: string, target: string, where: 'before' | 'after') => void
+  onDropFiles?: (files: File[], target: string, where: 'before' | 'after') => void
+  onPlaceBlock?: (bid: string, free: { anchor: string; dx: number; dy: number; w: number; pg: number; x: number; y: number }) => void
+  onPlaceDecor?: (key: string, ddx: number, ddy: number) => void
+  onResizeBlock?: (bid: string, wmm: number, free: boolean) => void
+  onInlineEdit?: (bid: string, html: string) => void
+  onDeleteBlock?: (bid: string) => void
 }>(function LivePreview(p, ref) {
   const frames = [useRef<HTMLIFrameElement>(null), useRef<HTMLIFrameElement>(null)]
   const [front, setFront] = useState(0)
@@ -46,6 +58,16 @@ const LivePreview = forwardRef<LivePreviewHandle, {
     if (!a) return
     a.onPick = id => { if (frontRef.current === i) props.current.onPick(id) }
     a.onPin = t => { if (frontRef.current === i) props.current.onPin(t) }
+    a.onPagePrompt = pp => { if (frontRef.current === i) props.current.onPagePrompt?.(pp) }
+    a.pageButtons(!!props.current.onPagePrompt)
+    a.onMoveBlock = (b, t, w) => { if (frontRef.current === i) props.current.onMoveBlock?.(b, t, w) }
+    a.onDropFiles = (f, t, w) => { if (frontRef.current === i) props.current.onDropFiles?.(f, t, w) }
+    a.onPlaceBlock = (b, f) => { if (frontRef.current === i) props.current.onPlaceBlock?.(b, f) }
+    a.onPlaceDecor = (k, x, y) => { if (frontRef.current === i) props.current.onPlaceDecor?.(k, x, y) }
+    a.onResizeBlock = (b, w, f) => { if (frontRef.current === i) props.current.onResizeBlock?.(b, w, f) }
+    a.onInlineEdit = (b, h) => { if (frontRef.current === i) props.current.onInlineEdit?.(b, h) }
+    a.onDeleteBlock = b => { if (frontRef.current === i) props.current.onDeleteBlock?.(b) }
+    a.moveMode(!!props.current.onMoveBlock)
     a.onTextSel = s => {
       if (frontRef.current !== i) return
       if (!s) return props.current.onTextSel(null)
@@ -80,6 +102,8 @@ const LivePreview = forwardRef<LivePreviewHandle, {
     wire(back)
     // il punto di lettura si misura sull'iframe visibile subito prima dello scambio
     const before = fa.anchor()
+    const F = FORMATS[doc.meta.format as 'a4v' | 'a4o'] ?? FORMATS.a4v
+    ba.setGrid({ PW: F.PW, PH: F.PH, ML: F.ML, MR: F.MR, MT: F.MT, MB: F.MB, cols: F.C2COLS, gut: 6 })
     const r = await ba.render(html, opts(doc, spreadMode, before))
     decorateBoth(back)
     const anchor = fa.anchor()
@@ -108,6 +132,20 @@ const LivePreview = forwardRef<LivePreviewHandle, {
       if (lastDoc.current) { await a.render(await build(lastDoc.current, 'digital', 150), opts(lastDoc.current, spread === '2', anchor)); decorateBoth(i) }
     },
     patch(bid, html) { return win(frontRef.current)?.imp?.patch(bid, html) ?? false },
+    async capture(doc) {
+      const i = frontRef.current
+      const a = await waitApi(i)
+      const imgs = await prepareImages(imageNeeds(doc), 150)
+      // indirizzo dell'immagine ritagliata → foto dell'archivio con il suo ritaglio (resta sostituibile e ritagliabile)
+      const refs: Record<string, { asset: string; cx: number; cy: number; zoom: number }> = {}
+      for (const [k, u] of imgs) { const [asset, , , cx, cy, zoom] = k.split('|'); refs[u] = { asset: asset!, cx: Number(cx), cy: Number(cy), zoom: Number(zoom) } }
+      const F = FORMATS[doc.meta.format as 'a4v' | 'a4o'] ?? FORMATS.a4v
+      a.setGrid({ PW: F.PW, PH: F.PH, ML: F.ML, MR: F.MR, MT: F.MT, MB: F.MB, cols: F.C2COLS, gut: 6 })
+      await a.render(buildHtml(doc, 'digital', imgs, assetBase()), opts(doc, false, null))
+      const pages = a.capture(refs, assetBase())
+      if (lastDoc.current) await a.render(await build(lastDoc.current, 'digital', 150), opts(lastDoc.current, spread === '2', null))
+      return pages
+    },
   }), [spread])
 
   useEffect(() => { ready.forEach((r, i) => r && wire(i)) })

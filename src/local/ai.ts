@@ -24,7 +24,7 @@ Modello del documento:
 - toc: { show, title }   (id "toc")
 - chapters[]: { id, title, image, sections[] }   (capitolo = pagina di apertura con foto)
 - sections[]: { id, title, kicker?, layout, blocks[] }
-  - layout (bilancio): look = "colonne" (testo a colonne) | "margine" (una colonna con margine) | "dato" (numero del testo in grande in apertura, hero {n, l}) | "card" (voci brevi in riquadri grigi) | "citazione" (citazioni grandi) | "numeri" (pagina viola coi numeri della tabella) | "largo" (tabelle a tutta larghezza); band (foto in fondo), tight 0-3 (compattezza), ornament, newpage. Per cambiare impaginazione cambia look (cols e mode ne derivano). Alterna le modalità: mai tre uguali di fila.
+  - layout (bilancio): lo decide il tool, che sceglie i template di pagina del Report di Sostenibilità OE (T01–T15) e poi controlla le pagine. NON cambiarlo: niente look, cols, mode, tight, newpage, evid. Puoi solo cambiare la foto in fondo (band) usando asset già presenti. Se la richiesta chiede un'impaginazione diversa (colonne, card, un'altra disposizione), non cambiare il layout e spiega nel riepilogo che l'impaginazione la sceglie il tool in base al contenuto: puoi invece cambiare il contenuto (accorciare, dividere in voci, trasformare un elenco in tabella) se la richiesta lo consente.
   - layout (brochure): page = "testo" | "card" | "colore" | "prodotto" | "numeri" | "griglia" | "citazione"; circle "magenta"|"verde"|"lime"|"bluette" e circleFit "ritaglia"|"sopra" per la pagina prodotto; band = foto della pagina colore o del cerchio
   - nella brochure ogni sezione è UNA pagina: kicker è l'etichetta della chip, title il titolo grande. La pagina testo usa coppie h4 (voce) + p; card e griglia usano la prima tabella (colonna 1 titolo, colonna 2 testo) o le coppie h4 + p; numeri usa una tabella kpi (valore · unità · descrizione oppure valore · descrizione); citazione usa blocchi quote (il grassetto diventa colore).
 - blocks[]: { id, type, ... }
@@ -56,7 +56,9 @@ const SCHEMA = {
   },
 }
 
-export interface Focus { id: string | null; label: string; quote?: string }
+export interface Focus { id: string | null; label: string; quote?: string
+  /** «Modifica con un prompt» su una pagina: tutti gli oggetti che stanno su quella pagina */
+  ids?: string[] }
 export interface AiResult { summary: string; changes: { id: string; obj: unknown }[] }
 
 export async function askEdit(doc: Doc, request: string, focus: Focus, signal?: AbortSignal): Promise<AiResult> {
@@ -64,7 +66,9 @@ export async function askEdit(doc: Doc, request: string, focus: Focus, signal?: 
   if (!key) throw new Error('Serve la chiave API di Anthropic (la trovi in console.anthropic.com).')
   // la chiave è di chi usa il tool e resta nel suo browser: per questo l'SDK va usato dal browser
   const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true })
-  const where = focus.id
+  const where = focus.ids?.length
+    ? `Pagina selezionata: ${focus.label}. Sulla pagina ci sono questi oggetti del documento (id): ${focus.ids.map(i => `"${i}"`).join(', ')}. Se la richiesta non dice altro, cambia solo il contenuto di questa pagina (blocchi, titoli e foto di questi oggetti).`
+    : focus.id
     ? `Punto selezionato: ${focus.label} (id "${focus.id}").${focus.quote ? ` Frase selezionata nella pagina: «${focus.quote}».` : ''} Se la richiesta non dice altro, cambia solo questo punto.`
     : 'Nessun punto selezionato: la richiesta riguarda il documento intero.'
   try {
@@ -219,6 +223,13 @@ export function applyChanges(doc: Doc, changes: AiResult['changes']): { doc: Doc
       if (done) break
     }
     if (done) touched.push(c.id); else skipped.push(c.id)
+  }
+  if (d.meta.kind !== 'brochure') {
+    const prevL = new Map(doc.chapters.flatMap(c => c.sections.map(s => [s.id, s.layout] as const)))
+    for (const ch of d.chapters) for (const s of ch.sections) {
+      const p = prevL.get(s.id)
+      s.layout = p ? { ...p, band: s.layout.band ?? p.band } : { cols: 2, mode: 'normal', band: null, tight: 0, ornament: null, auto: true }
+    }
   }
   return { doc: d, touched, skipped }
 }
